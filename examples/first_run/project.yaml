@@ -1,0 +1,26 @@
+# A typical first project: one corridor and two rooms, one video each, default settings.
+# Copy what you need into the project.yaml that `floorsplat init` (or new_project.bat) made for you.
+#
+#   floorsplat check <project>      tools, videos, GPU, settings
+#   floorsplat run <project>        all stages; prints a time / disk estimate first
+#   result: <project>/joint/building.ply, qa.json, report.html
+#
+# Capture tips (docs/CAPTURE.md): walk slowly, keep the camera level, film each doorway from both sides, and
+# start or end each room video in the corridor it opens to (that overlap is how sections get linked).
+tools:
+  colmap: null               # set by `floorsplat init` if found, else the path to COLMAP 4.2.1
+  brush: null                # Brush 0.3.0 (brush_app.exe on Windows, brush_app on Linux)
+  lichtfeld: null            # optional, GPL, separate program
+gpu_profile: auto            # auto-detect with nvidia-smi; or 8gb / 12gb / 16gb / 24gb / 32gb
+sections:
+  - name: corridor           # letters, digits, _ and -
+    video: videos/corridor.mp4
+  - name: room_a
+    video: videos/room_a.mp4
+  - name: room_b
+    video: videos/room_b.mp4
+extract: {max_frames: 1100}  # frames kept per video (sharpest, denser where you turn)
+train: {trainer: brush, preset: default}   # per-section training: 1920 px, 3M splats, SH 2, 30,000 steps
+link: {enabled: true}        # join the sections into one COLMAP model (needs overlap at doorways)
+joint: {enabled: true}       # train the whole building at once; splat budget follows the GPU
+qa: {enabled: true}          # NaN, splat budget, translucency, door fog -> qa.json (warnings only)

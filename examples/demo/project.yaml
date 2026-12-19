@@ -1,0 +1,17 @@
+# Format example (no videos): a corridor and one room drawn roughly as boxes. Sizes are examples.
+tools:
+  colmap: null
+  brush: null
+  lichtfeld: null
+gpu_profile: auto
+sections:
+  - name: corridor1
+    video: D:/capture/1.MP4
+  - name: room_r101
+    video: D:/capture/5.MP4
+extract: {min_diff: 4, sharp_ratio: 0.8, max_frames: 1100}   # max_frames: most frames kept (0 = no limit)
+register: {matcher: sequential, mapper: incremental, use_floorplan_prior: true}
+train: {trainer: brush, preset: default}
+fill: {holes_only: true}
+walls: {enabled: true, seed: true, snap: true, band: 0.06, remove_behind: true}
+cleanup: {enabled: true, steps: [floaters, huge, needles, sh]}   # clean-up after training (all sections); splitting needles adds splats

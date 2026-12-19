@@ -1,0 +1,62 @@
+FloorSplat
+========
+
+Copyright 2026 the FloorSplat authors.
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Third-party code
+----------------
+
+FloorSplat includes code adapted from splat-repair:
+
+  Splat Repair
+  Copyright 2026 Nicolas Drum
+  https://github.com/NicolasDrum/splat-repair
+  Licensed under the Apache License, Version 2.0 (its LICENSE file and README "Licence" section,
+  checked 2026-12-19). Code taken from commit cef0d2c7ed9c44402bb59ec22b980117fa4c4162 (2026-11-26).
+  Its NOTICE reads: "Splat Repair / Copyright 2026 Nicolas Drum / This product is licensed under the
+  Apache License, Version 2.0 (see LICENSE)." (the rest of that NOTICE is about its fonts, the
+  software it installs and a trademark note, none of which apply to FloorSplat).
+
+Adapted and modified in src/floorsplat/walls/repair.py (rim-donor "Fast Fill" from
+core/splatcore/repair.py: _donors_from_rim, the per-cell density of the rim,
+optical-depth deficit from _scale_opacity, _cells, and the whole-donor copy
+principle). The header of that file lists what was taken and how it was changed.
+
+Adapted ideas in src/floorsplat/walls/cleanup.py (floater removal from core/splatcore/cleanup.py:
+isolation counts only together with low opacity or large size, and the "detached" small
+connected-component test from _detached, re-implemented on a voxel graph with smaller limits).
+The header of that file lists what was taken and how it was changed.
+
+The local web UI ships three.js 0.160.0 (src/floorsplat/gui/static/vendor/three: build/three.module.js and
+examples/jsm/controls/OrbitControls.js, unmodified from the npm package three-0.160.0.tgz,
+sha512-DLU8lc0zNIPkM7rH5/e1Ks1Z8tWCGRq6g8mPowdDJpw1CFBJMU7UoJjC6PefXW7z//SSl0b2+GCw14LB+uDhng==):
+
+  three.js
+  Copyright (c) 2010-2023 three.js authors
+  https://github.com/mrdoob/three.js
+  Licensed under the MIT License (licenses/three.js-MIT.txt, also next to the files).
+
+Optional tools, not included
+----------------------------
+
+These are installed by the user (`floorsplat get-tools` downloads COLMAP and Brush on request) and only used when turned on; FloorSplat ships none of their code or weights.
+Their own licenses apply:
+
+  COLMAP (BSD-3-Clause; its binary release bundles third-party libraries under their own licenses),
+  Brush (Apache-2.0), LichtFeld Studio (GPL-3.0, separate program),
+  LingBot-Map 2.0 (CC BY-NC 4.0, non-commercial use only).
+  RoMa / romatch (MIT; its DINOv2 backbone Apache-2.0), https://github.com/Parskatt/RoMa
+  - used only by experiments/room_place/learned_reloc.py (match step).
+
+Python packages installed by pip (not included)
+-----------------------------------------------
+
+  numpy (BSD-3-Clause and others), PyYAML (MIT), scipy (BSD-3-Clause),
+  opencv-python (OpenCV Apache-2.0, packaging MIT; its wheels bundle FFmpeg under LGPL-2.1 and the Linux GUI wheels
+  Qt under LGPL-3.0, see the wheel's LICENSE-3RD-PARTY.txt),
+  GUI extra: fastapi (MIT), starlette (BSD-3-Clause), uvicorn (BSD-3-Clause), python-multipart (Apache-2.0),
+  pydantic (MIT); DXF extra: ezdxf (MIT).
+
+The full text of the Apache License, Version 2.0 is in licenses/Apache-2.0.txt
+(also available at http://www.apache.org/licenses/LICENSE-2.0).

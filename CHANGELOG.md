@@ -1,0 +1,297 @@
+# Changelog
+
+All notable changes to FloorSplat. Versions follow [Semantic Versioning](https://semver.org/); before 1.0, minor
+versions may change the project.yaml format (the changes are listed here).
+
+## [Unreleased]
+
+### Faster link (12-19)
+- `link.ba_backend: caspar` (off by default): the whole-building bundle adjustment can use COLMAP's GPU backend
+  Caspar (COLMAP 4.1+ builds made with Caspar; the official Windows zip is not). A COLMAP without it falls back to
+  Ceres. Not yet measured on real data.
+- `scripts/export_public.py` renames the public copy to FloorSplat (`--name`, default `floorsplat`): text, file and folder
+  names, byte for byte so the Windows scripts keep CRLF; the cited FloorSplat (CVPR 2025) paper is left as is.
+- Ready for the public rename: files and settings named after the product (LingBot done marker and depth file,
+  `~/.floorsplat`, `FLOORSPLAT_VRAM_GB`, `FLOORSPLAT_HOME`) are still read under the old name after the rename (`legacy.py`).
+- Review 20: a rejected Caspar result is never left as the step's output (Caspar writes to `<step>_caspar`, only a
+  checked result is moved in), so a later failed or cancelled Ceres run cannot be resumed from it. A result is accepted only
+  when both reprojection errors can be read and some pose moved; after a resume Ceres stays in use once it was needed.
+- `get-tools` checked with real downloads: both Windows zips match the pinned size and SHA256, and the Linux Brush build
+  downloads, unpacks and passes `check`. On Linux, `init` no longer points to `get-tools` for COLMAP (there is no Linux release).
+- Review 19: Caspar is asked for only when every camera is PINHOLE or SIMPLE_RADIAL (it silently skips other models),
+  and a Caspar result with a worse reprojection error is redone on Ceres; the backend used is kept when link resumes;
+  cancelling a COLMAP step is reported as a cancel, not a failure.
+
+### Easier install (12-18)
+- NOTICE: the splat-repair commit the adapted code comes from and its NOTICE text; licenses of the pip packages
+  (opencv-python wheels bundle FFmpeg under LGPL-2.1).
+- CONTRIBUTING.md explains the internal notes that code comments cite (not published).
+- USAGE.md / USAGE_EN.md: the install section names `get-tools` for COLMAP and Brush; the Korean guides say that
+  the measurement notes they cite are not in the public repository.
+- Review 18: the GUI serves `.js` as JavaScript even where Windows maps it to text/plain; vendored three.js files
+  are pinned by hash and kept out of line-ending conversion; NOTICE/README name LingBot-Map 2.0 (CC BY-NC 4.0) and
+  the COLMAP binary's bundled libraries.
+- The public export adds `experiments/README.md`: the copied research scripts are for the tests, unsupported, and
+  some need folders that are not exported.
+- The LingBot Windows shim's messages, pyproject comments and the demo project/plan are in English.
+- NOTICE lists the optional tools that are installed separately and their licenses (COLMAP, Brush, LichtFeld
+  Studio, LingBot-Map, RoMa for the learned-relocalization experiment).
+- The import-layout tests (15) use a made-up layout in the old layout_v4 format, so they also run without the
+  original building's layout file (they were skipped in a fresh checkout).
+- The GUI's 3D view no longer loads three.js from a CDN: three.js 0.160.0 (MIT, unmodified npm files, hash in
+  NOTICE) ships in `gui/static/vendor/three`, so the whole GUI works offline.
+- Release check (review 17): QUICKSTART order fixed (install FloorSplat, then `get-tools`) and a broken code fence
+  that swallowed the rest of the page; `get-tools` named in README, install.bat and init; Linux marked
+  experimental; install.bat reuses a parent `.venv` only if FloorSplat is already in it.
+- `CONTRACT_EN.md`: English stage/file/coordinate contract, exported; CONTRACT.md defaults corrected
+  (`merge.seam_max_yaw` 2°, `seam_max_shift` 0.5 m, `register.external_clean*` off, `train.flat_seed` on,
+  `walls.detect` auto).
+- `docs/TECH_REPORT_EN.md`: English technical report (current defaults noted where they changed since the
+  measurements), linked from README, QUICKSTART and USAGE_EN.
+- Review 16 fixes: `status` prints one `--rerun` hint per section (the earliest changed stage; it redoes the
+  later ones), quotes folders with spaces, and says to run the whole project afterwards; the GUI stage grid marks
+  them `Done*`. A renamed or moved video (same size and time) is no longer reported as changed. Photo-folder notes
+  skip RAW files that have a JPG of the same name, macOS `._` files, and sub-folders that are their own section.
+- `docs/USAGE_EN.md`: English version of the Windows GUI guide (USAGE.md), linked from README and QUICKSTART.
+- `floorsplat status` marks finished stages whose settings changed since as `done*`, with what changed and the
+  `--rerun` command (they were shown as plain done).
+- Photo folders: HEIC/RAW/TIFF/WEBP files next to the JPGs and photos in sub-folders are named by `init`, `check`
+  and extract (they were skipped silently when the folder also had JPGs).
+- `floorsplat get-tools [--dest DIR] [--only colmap|brush]`: downloads the pinned COLMAP 4.2.1 / Brush 0.3.0 release
+  archives, checks SHA256 against docs/TOOLS_PIN.md, and unpacks them into C:/tools (Linux ~/tools, Brush only) where
+  `init` finds them. Existing folders are kept, a wrong download is moved aside and never unpacked, archives with
+  unsafe paths or links are refused.
+- get-tools review fixes: a cut-off download says so and leaves no file (was reported as tampering); an
+  interrupted unpack happens inside `_downloads` (skipped by tool search) and is cleaned up; a corrupt archive is a
+  clean error; an existing empty tool folder is an error; `--only colmap` on Linux says to build it; non-x86-64
+  machines are refused; the default folder follows %SystemDrive%. Tool search ranks COLMAP.bat before its own
+  bin/colmap.exe regardless of file times, so `init` picks what get-tools printed.
+
+### Checks and CI (12-18)
+- `floorsplat run` names failed qa gates and warnings on the `result:` line.
+- Tests: Windows child-process-tree kill is tested on Windows too; two ~20 s tests marked `slow`; CI checks the skip
+  count and a minimum number of passed tests (`scripts/skip_cap.py`), Python 3.10-3.13; dev extras include Pillow.
+- GUI: a video upload cut off by the server (low disk) now says to check free disk space instead of only 'Upload failed'.
+
+### Plan-free walls, on by default (12-17)
+- **Default change:** `walls.detect: auto` and `train.flat_seed: true` (`flat_seed_opacity: null` = 0.9 on plan
+  planes, 0.6 on detected planes). Measured against no-seed runs on one building (corridor + 3 rooms, gimbal video):
+  wall see-through in new views 16 → 3% (corridor), 10 → 0% (room4), PSNR equal or higher; fake planes injected
+  into the seeds are made transparent by training; end-to-end run without a plan removes < 2% in cleanup. Sections
+  where detection finds nothing train exactly as before. Opposite-facing detected walls < 30 cm apart keep seeds
+  only on a face with SfM points and a camera on its side. flat_seed is Brush only (LichtFeld: off, logged).
+  Not yet checked on other buildings or phone photos: set `walls: {detect: off}` / `train: {flat_seed: false}` for
+  the old behaviour. `detect: off` written bare in YAML (read as false) is accepted.
+- `walls.detect: auto`: sections without a floor plan, or not registered in plan coordinates, find
+  walls, floor and ceiling in the model itself (`walls/detect.py`): level from the gimbal camera axes and the floor,
+  metric from camera height (`register.route_free_camera_height`), dominant wall directions from local point normals,
+  walls kept only with enough points, length and height, with cameras on one side and no farther wall right behind
+  (furniture fronts are dropped), door gaps with points seen behind them left open. Missing a wall is preferred to
+  inventing one. No floor found = nothing detected.
+- Such sections get `walls/planes.json` (`"planes_source": "detected"`, `frame` = model -> metric frame), `data_seed`,
+  `train.flat_seed` (sizes converted to model units) and the see-through % in `stats.json`, like plan sections.
+  snap, repair, fill walls and cleanup plane protection stay plan-only. Plan sections are unchanged.
+- `experiments/seethrough/measure.py` measures detected planes in their metric frame; `--support N` counts only cells
+  with N+ SfM points near the plane (plan planes over empty space no longer favour runs that seed them).
+- `walls.detect_opts`: detection thresholds (`DetectOpts` names), e.g. `{top_cam: 1.15}`.
+
+### Other changes (12-17)
+- Revisit check: the read-only database URI is percent-encoded, so a `#` or `%` in a folder name no longer opens an
+  empty database beside the project.
+- `docs/SETTINGS.md`: every project.yaml key with its default, allowed values and notes, generated from
+  `config.py` by `scripts/settings_reference.py` (a test fails when it is out of date). Linked from README and QUICKSTART.
+- Review 13 fixes (stages after registration):
+  - A cut-off `--rerun register` no longer leaves diagnose and train "done" on the old registration (input model
+    recorded; train goes to a new folder).
+  - Fill follows tall ceilings (halls, stairwells) instead of putting an opaque slab at 4x camera height.
+  - The final PLY is joint's only when joint applies and is newer than the merge; moving a project folder no longer
+    re-merges (layout.json `source_ply` is relative).
+  - Changed train / link / joint settings give a warning; changed fill settings redo fill.
+  - `train.extra_args` / `joint.extra_args` replace Brush defaults in both `--x v` and `--x=v` forms.
+  - Section names with `__` are rejected for 2+ sections (init collapses underscores); `check` reports a missing
+    Brush for joint and warns on GPUs under 8 GB; joint waits for a failed link.
+  - report.html shows the final PLY, QA gates and link warnings, and is rebuilt after a failed run.
+  - plyio reads straight into the array (about 1x file size), tolerates non-ASCII header comments and removes its
+    temp file on failure; bounds finetune moves earlier results aside instead of deleting them.
+- Merge auto placement ("ends" attach): when section B's size is only a guess, B's residual tolerance and spread are now measured in A's metres after the first fit (`b_scale_vs_guess` in layout.json).
+- Review 12 fixes (first-time-user path):
+  - `init` quotes section paths (`#`, `: ` in folder names broke project.yaml) and names sections from non-ASCII
+    folders `photos1`, `video2` (printing which folder each is). It warns about missing inputs, a folder given as a
+    video, and folders with only .HEIC photos or photos in sub-folders.
+  - `check` no longer accepts an empty `video:` or a folder there.
+  - Invalid YAML is a config error with the line and a hint (forward slashes or single quotes, spaces not tabs).
+    `floorsplat gui` without the GUI extra says `pip install "floorsplat[gui]"`.
+  - GUI: Build checks the needed programs and free disk before starting, like `floorsplat run`. A busy port is reported
+    and no browser opens (it used to open the other project's GUI). Link, joint training and quality check have
+    labels, so their failures show in notices. Registration time scales with the number of frames or photos. A photo
+    folder on a new project switches to exhaustive matching as `init` does.
+  - One run per project at a time (`logs/run.lock`; a lock left by a finished process is taken over).
+  - Cancel stops frame extraction within a few frames.
+  - The disk/time estimate counts every photo of a folder (extract keeps them all), not at most 1,100.
+  - A bare tool name such as `colmap` is resolved on PATH; relative `--search` folders are made absolute.
+  - The "lower extract.min_diff" note suggests a value below the current one.
+  - Without nvidia-smi, `check` says the GPU memory is unknown, not that an NVIDIA GPU is required.
+  - `scripts/export_public.py` rewrites the install lines for the public repository (`--repo-url`), flags more
+    site-specific words, and lists relative links to files that were not exported.
+- Review 11 fixes (stages after registration, plan-free data):
+  - walls.detect without a found floor records its unit as a guess (`unit_known: false`, `m_per_unit_guess`).
+    Cleanup and merge no longer take it as metres (cleanup had removed every splat).
+  - Merge reruns when a section is added or removed, when a section now gives another PLY, or when a PLY is newer
+    than building.ply. layout.json records `source_ply` per section.
+  - NaN/inf splats are left out of cleanup and merge (a finite copy in merged/finite), instead of crashing.
+  - Empty results fail: cleanup that removes every splat, merge with no splats, and qa on an empty building.
+  - The known-length scale factor is no longer applied twice after one section is marked manual.
+  - Models with fewer than 3 cameras get a scale of 1 (KeyError before).
+  - One splat far away no longer collapses the floater voxel grid.
+  - Sections put beside the others are spaced by their splat extent and are not split.
+  - qa has a `placement` gate (fails on auto_beside) and warns when sizes are a guess.
+  - walls.detect reruns when the camera height or detect_opts change; cleanup reruns when cleanup.steps change.
+- Experimental `register.mode: self` for videos without a floor plan or route: a first COLMAP pass on neighbor pairs
+  only (on its own copy of the database) gives the poses that far (loop) pairs are checked against, so false loop
+  pairs cannot fold the model. When that pass breaks into pieces, they are cut at capture gaps and scale jumps and
+  joined again through shared images or through 3D points of a few far pairs matched between them, keeping only
+  joins that fit the walk (close in time = close in space, similar step length). Synthetic corridor: 2 of 3 runs
+  registered 246-255 of 261 images with none off by more than 1 m (default: 120 off); the third folded like the
+  default.
+- project.yaml values of the wrong type (text where a number goes, a list where a table goes, ...) now stop
+  when the file is read, naming the key, instead of failing later inside a stage. `1e-6` written without a dot
+  (which YAML reads as text) is taken as a number for number settings.
+  A key left empty (`max_frames:`) means the default.
+- A finished stage skipped by `run` now also warns when `register.mode` or the section's video / photo folder
+  changed since it ran (use `--rerun`).
+- Photo folders: photos held the other way (portrait among landscape) are kept with their own COLMAP camera instead
+  of being left out (`frames/done.json` `turned`). Folders with several cameras/lenses now run feature extraction
+  with one camera per image, then fold them into one camera per group (checked with pycolmap 4.2.1).
+- `register.mode: self` (review): a real change of walking speed is no longer cut as a scale break (the depth to the
+  seen points must jump too); bridge pairs go first to where the walk passes from one part to the next, within the
+  budget; level and scale use only images that kept their own pose; the database copy is removed when done.
+- project.yaml: `1920.0` / `3e4` for integers are accepted; a section without a name gives a config error.
+- GUI "Add … by Path" no longer replaces a section that imports a registration (`import_model`).
+- merge split: the seam view count uses each section's own field of view (from its registration model) instead of
+  the Osmo Pocket 3 value for every camera.
+- GUI: "Add Video or Photo Folder by Path" takes a photo folder too (adds a `sections[].images` section).
+- A COLMAP.bat whose own path holds `&`, `%`, ... is refused with the rename hint (only its arguments were checked).
+- An unexpected error inside one stage now fails that section with the traceback in its log, and the other
+  sections keep running (it used to stop the whole run).
+- Photos taken with digital zoom get their own camera group (the 35 mm focal length differs), so a zoomed batch
+  no longer shares lens parameters with unzoomed photos.
+- `register.mode: external` / `self` with photos from more than one camera or lens stop at the start with a
+  message (use `two_pass`, or `extract.mixed_cameras: largest`).
+- Programs found on PATH (nvidia-smi, ...) are only taken from absolute PATH folders, never the current folder;
+  on Windows the run stop uses taskkill from the system folder.
+- GUI trust check also covers `train.lichtfeld_overrides` and `register.vocab_tree`.
+- `off` written without quotes is accepted by every setting that offers "off" (e.g. `merge.layout_to_plan: off`
+  used to stop with a config error).
+- GUI: a project folder made elsewhere whose project.yaml names programs (tools.colmap, brush, lingbot_python, ...)
+  shows those paths (and the argument lists passed to them) in a bar and does not build or probe LingBot until you
+  press Trust. The confirmation is kept in
+  `~/.floorsplat/trusted.json` (folder + hash of the paths; changing a path asks again). Projects made by `floorsplat init`
+  or the GUI's New Project on this PC are trusted from the start; the CLI never asks.
+- walls.detect: a wall that steps back 10-20 cm further along (pilaster, thicker stretch) is now found as its own
+  segment instead of being swallowed by the first one.
+- Windows: tool detection found nothing on PATH when the current folder held a copy of the same tool; PATH entries are
+  now checked one by one.
+- GUI: photo-folder and imported-registration sections no longer show "video not found"; they are labelled as such,
+  and a missing photo folder or model is reported instead.
+- Corridors are recognised by shape (facing walls 2.5+ times as long as they are apart; plan rooms by aspect ratio),
+  not only by names containing "corr" / "hall".
+- `floorsplat check --verify`: compares the COLMAP / Brush program SHA256 with the pinned builds in docs/TOOLS_PIN.md.
+- GUI request limits: JSON bodies up to 20 MB, floor plan uploads up to 100 MB; a video upload stops with 507 when it
+  would leave less than 2 GB of free disk.
+- Security: the GUI needs a per-user token (`~/.floorsplat/gui_token`); `floorsplat gui` prints and opens
+  `http://127.0.0.1:8765/?token=...`, which sets a SameSite=Strict cookie. Other accounts or programs on the same PC
+  can no longer call `/api/`.
+- Plan-free sections without detected walls: the camera-height scale now puts the median camera at the assumed height
+  above the measured floor (it sat at ~1.16-1.19 m instead of 1.4 m), matching walls.detect's frame.
+- `floorsplat init --images` picks `register.matcher: exhaustive` for photo folders of up to 300 photos (photos have no
+  walking order); larger folders keep `sequential` with a note.
+- Security: opening the GUI no longer runs `tools.lingbot_python`; the torch/CUDA check runs only from the new
+  "Check torch/CUDA" button, and refuses a relative, network or in-project python path.
+- Photo folders that mix cameras or lenses (EXIF model + focal length, e.g. phone 0.5x and 1x) keep only the largest
+  group, with a warning (`extract.mixed_cameras: all` to keep everything); a zoom lens with no dominant focal length
+  keeps all. When more than one camera/lens is kept, registration gives each its own COLMAP camera (start focal
+  length from the EXIF 35 mm equivalent), instead of forcing one shared camera. Far-pair checks (pass-1 pair verification,
+  revisit) and the coverage map use each image's own camera too.
+- Partial registration is reported: `register.json` gets `registered` (images used / frames, model sizes); below
+  `register.min_registered_frac` (0.7) or with the section split into several models, register warns and qa fails a
+  `registration` gate.
+- Sections not in plan coordinates: cleanup thresholds are converted to model units (from the detected frame or the
+  camera height); with no floor found, floater/huge removal is skipped and recorded in `clean.json`.
+- `register.mapper_args`: extra COLMAP mapper options, passed on every incremental mapper path; a change redoes mapping.
+- `floorsplat run` warns when register settings changed after it finished (the done stage is skipped; use
+  `--rerun register`).
+- Photo folders: `extract.max_photos` (default 0 = all). Videos: a warning when the frame limit leaves frames more than
+  0.7 s apart (split long videos into sections).
+- `floorsplat check` warns when a photo folder has fewer than 30 photos.
+
+## [0.1.0] - 2026-12-15
+
+First public release (alpha). Validated end to end on one building: an indoor basement floor (white walls, dark
+corridors and rooms), two corridors and four rooms, about 7,200 frames from an Osmo Pocket 3, on an RTX 5090.
+
+### Pipeline
+- Stages: extract, prior, poses, register, diagnose, walls, train, snap/cleanup/repair, fill, finetune, merge, link,
+  joint, qa, report. Finished stages are skipped on the next run; `floorsplat run --rerun <stage>` reruns from that stage
+  and keeps the previous results (`train` -> new `_2` folder, others -> `_prev_<time>`).
+- Registration with COLMAP 4.2.1, optional floor-plan position priors (`pose_prior_mapper`), revisit refinement and
+  fold detection.
+- Section training with Brush 0.3.0 (default) or LichtFeld Studio (optional, GPL, separate program).
+- Building assembly: floor-plan placement, seam registration, link (one SfM model for the whole building) and joint
+  (one whole-building training run).
+- QA gates (splat budget, translucency, NaN rows) and an HTML report.
+
+### Your own data
+- `sections[].images`: a folder of photos instead of a video (EXIF orientation applied, photos of another size left
+  out; all photos used unless `extract.max_photos` is set (`extract.max_frames` is for video frames).
+- No floor plan: `merge.auto_place` levels each section, scales it from camera height and attaches later sections by
+  matching images near both ends of the captures (`seam_register` "ends" mode). Unattached sections are put beside
+  the others with a warning.
+- Relative `video` / `images` paths are relative to the project folder.
+- Hole filling no longer stops the run when the backdrop cannot be estimated; the trained splats pass through.
+
+### Usability
+- `floorsplat init` finds COLMAP, Brush and LichtFeld under `--search` folders or `FLOORSPLAT_TOOLS` (Windows), and
+  common Linux names (`colmap`, `brush_app`).
+- `gpu_profile: auto` reads VRAM with nvidia-smi and picks section caps and the joint budget (8, 12, 16, 24 or 32 GB).
+  `FLOORSPLAT_VRAM_GB` overrides detection. Only 8 GB section training and 32 GB joint are measured; other budgets are
+  estimates.
+- `floorsplat run` estimates time and disk before starting and stops when the disk is too small (`--no-disk-check`).
+- `floorsplat check` reports tools, versions, videos, GPU and LingBot.
+- Local web GUI (`floorsplat gui`), local connections only.
+- Short error messages; `--debug` shows the traceback.
+
+### Review fixes (12-17)
+- `floorsplat init <dir> --video FILE --images FOLDER` (repeatable): one section each, no YAML editing needed.
+- `floorsplat run` stops before any work when COLMAP or the trainer is not set; `check` marks optional tools as
+  optional and ends with a problem summary; warns when no NVIDIA GPU is found.
+- Safety: a `.bat` tool (COLMAP.bat) is not run with `& | < > ^ % !` in an argument (cmd.exe would misread it);
+  an input folder placed inside a work folder is never moved aside; the web UI checks the full origin (port too),
+  refuses cross-site API calls, refuses plan/route edits while running, and two uploads of one name no longer clash.
+- LingBot's Windows flashinfer stand-in now ships inside the package (`floorsplat/_vendor`), so it works from a wheel.
+- Eval image pick (`eval_list: auto`) keeps the same images when one frame fails to register.
+- finetune after `train.exposure` uses the corrected images; flat_seed + eval_list no longer blocks finetune.
+- Linux tool notes in docs/TOOLS_PIN.md.
+- Time/disk estimate before `run` scales with frame size (1080p ~1/4 of 4K disk) and GPU memory class.
+- `status` shows only the stages that run for this project, plus a legend.
+- Photo folders: upright JPEGs are copied as they are, so COLMAP still reads their EXIF focal length.
+- Floor/camera-height scale and plan-free placement work for COLMAP models in any unit.
+
+### Training input (off by default)
+- `train.exposure` / `joint.exposure`: per-image exposure gains solved from SfM tracks, applied to a copy
+  of the images before training (idea from LighthouseGS, which learns it inside training). `exposure_mode: luma`
+  (default, brightness only) or `rgb` (per channel; tinted walls yellow on one test section). Images are read and
+  written in threads; joint writes them at `joint.width` and rescales the cameras to match.
+- `train.sor`: statistical outlier removal of SfM points (K 5, mean + 1.3 std, from IndoorGS CVPR 2025).
+- `train.flat_seed`: wall seed points start as flat, nearly opaque Gaussians in an `init.ply` that Brush reads.
+
+### Experiments
+- `experiments/interiorgs/walk.py`: plans a walking route through a 3DGS scene (InteriorGS compressed PLY or a plain
+  PLY), renders overlapping captures on the CPU, makes an FloorSplat project from them and scores the plan-free placement
+  against the true route, plus geometry (Chamfer-L1, F1 at 5 cm) of the final PLY against the scene. Scenes are not
+  included (non-commercial research data, no redistribution).
+
+### Known limits
+- One building validated. Phone video and other buildings are untested.
+- COLMAP bundle adjustment for link runs on the CPU (about 8 h for 7,200 frames).
+- Brush crashes above about 16.7M splats; FloorSplat caps the init count and `--max-splats` below that.
+- About 85% of Brush splats are semi-transparent; the QA gate only warns above 92%.

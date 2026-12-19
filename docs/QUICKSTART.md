@@ -1,0 +1,144 @@
+# FloorSplat quick start
+
+From videos to one building PLY. Every project.yaml setting: [SETTINGS.md](SETTINGS.md). Step-by-step Windows GUI guide: [USAGE_EN.md](USAGE_EN.md) (Korean: [USAGE.md](USAGE.md)).
+
+## 1. Install FloorSplat
+
+You need Python 3.10+ (python.org; on Windows tick "Add python.exe to PATH"), an NVIDIA GPU with a recent driver
+(`nvidia-smi` should work in a terminal) and git. Get the code (the package is on the `floorsplat` branch, in the
+`floorsplat/` folder):
+```
+git clone https://github.com/5undura/FloorSplat.git
+```
+
+**Windows (no terminal)**: double-click `windows\install.bat`. It makes a private Python environment in
+`floorsplat\.venv` and installs everything there. Nothing is installed system-wide. To type the `floorsplat` commands
+below in a terminal afterwards, first run `floorsplat\.venv\Scripts\activate` (or call
+`floorsplat\.venv\Scripts\floorsplat.exe` directly). The double-click scripts in `windows\` need neither.
+
+**Terminal (Windows or Linux)**:
+```
+cd FloorSplat
+python -m venv .venv
+.venv\Scripts\activate          # Linux: source .venv/bin/activate
+pip install -e ".[all]"
+```
+
+## 2. Get COLMAP and Brush
+
+```
+floorsplat get-tools
+```
+downloads the exact COLMAP and Brush builds below from their release pages, checks the SHA256 against
+[TOOLS_PIN.md](TOOLS_PIN.md) and unpacks them into `C:\tools` (Linux: `~/tools`, Brush only). It never overwrites a
+folder that is already there. (Windows without a terminal: `floorsplat\.venv\Scripts\floorsplat.exe get-tools`.)
+
+| Tool | Version | Where |
+|---|---|---|
+| COLMAP | 4.2.1 (CUDA build) | Windows: github.com/colmap/colmap releases. Linux: build from source ([TOOLS_PIN.md](TOOLS_PIN.md#linux)) |
+| Brush | 0.3.0 | github.com/ArthurBrussee/brush releases (`brush_app.exe` / `brush_app`) |
+
+Or put them anywhere yourself. `C:\tools\...`, `~/tools`, `/opt`, `~/.local/bin` or a folder on PATH is found
+automatically. Other folders: pass `--search <folder>`, or on Windows set the environment variable `FLOORSPLAT_TOOLS`
+to that folder.
+
+Linux is **experimental**: the test suite runs there, but a full real run has not been done yet, and COLMAP with CUDA
+has to be built from source.
+
+## 3. Make a project
+
+**Windows**: double-click `windows\new_project.bat`, type a name, fill in the videos when Notepad opens.
+
+**Terminal**:
+```
+floorsplat init D:/scan/my_building --video D:/capture/corridor.mp4 --images D:/capture/lobby_photos
+```
+Each `--video` / `--images` becomes one section (repeat them in walking order). Or run `init` without them and
+open `D:/scan/my_building/project.yaml` to list one capture per section, either a video or a folder of photos:
+```yaml
+sections:
+  - name: corridor             # letters, digits, _ and -
+    video: D:/capture/corridor.mp4
+  - name: room_a
+    video: videos/room_a.mp4   # relative paths are relative to the project folder
+  - name: lobby
+    images: D:/capture/lobby_photos   # jpg/png in walking order (file name order)
+```
+Tool paths that were not found stay `null`. Fill them in by hand. Optional tools found on the PC (LichtFeld,
+LingBot) are filled in too; they are only used if you turn them on.
+
+**You do not need a floor plan.** One section is levelled and scaled on its own: floor at z = 0, size taken from an
+assumed camera height of 1.4 m (set `register: {route_free_camera_height: 1.6}` if you held it higher). With several
+sections, each one is attached to an earlier one by matching photos near the start and end of both captures, so
+**let consecutive captures overlap** (start the next video where the last one ended). A section that cannot be
+attached is put beside the others with a warning in `report.html`; move it in the web UI ("Adjust Position").
+A floor plan (evacuation map photo, DXF, SVG) is optional and helps with look-alike corridors.
+
+`floorsplat init --images` sets `register: {matcher: exhaustive}` by itself for a folder of up to 300 photos (any order
+works). Above that it keeps `sequential` (photos named in walking order); switch to `exhaustive` if they are not (slow).
+
+## 4. Check
+
+```
+floorsplat check D:/scan/my_building
+```
+Look at the last line: `all required items ok` means you can run. Lines saying `optional`, `not configured`,
+`other detected candidate` or `space (plan.json): missing` (no floor plan) are fine. The GPU line shows the splat
+budget the final training will use. Example:
+```
+COLMAP   : ok  C:/tools/colmap/bin/colmap.exe version 4.2.1
+brush    : ok (version 0.3.0)  C:/tools/brush/brush_app.exe
+lichtfeld: optional, not set
+GPU      : 12 GB (nvidia-smi), gpu_profile auto: ...
+all required items ok
+```
+Exact tool downloads and their SHA256: [TOOLS_PIN.md](TOOLS_PIN.md).
+
+## 5. Run
+
+```
+floorsplat run D:/scan/my_building
+```
+- It first prints a rough time and disk estimate. If free disk looks too small it stops; free space, or add
+  `--no-disk-check`.
+- Long. Use `--until train` to stop after per-section training, then run again later. Finished stages are
+  skipped, so after a crash or Ctrl+C just run the same command again.
+- One section only: `--section room_a`. Redo from a stage: `--rerun joint` (old results are kept).
+
+Or run it from the local web UI:
+```
+floorsplat gui D:/scan/my_building --open      # Windows: double-click windows\FloorSplat.bat
+```
+
+## 6. Results
+
+| File | What |
+|---|---|
+| `joint/building.ply` | **final** whole-building splats (Brush PLY; opens in SuperSplat, Unity splat plugins). With one section link/joint do not run: the final file is `merged/building.ply` (`floorsplat run` prints the path at the end) |
+| `qa.json` | checks: `ok`, NaN rows, splat count vs budget, translucency, door fog, link warnings |
+| `report.html` | per-section image counts (extracted / registered / dropped and why), link placement, scores |
+| `link/link.json` | how much each section moved, shared 3D points per doorway |
+| `merged/building.ply` | the merge-only result (used if link or joint is turned off) |
+
+**Viewing the result**: open `report.html` in a browser first (how many images registered per section; a
+section with few registered images is the usual cause of holes). Then drag the final PLY onto
+https://superspl.at/editor (runs in the browser, nothing installed), or use `floorsplat gui <folder> --open` →
+Results. Coordinates: floor at z = 0, z up; metres when a floor plan or `scale.known_length` was given, otherwise
+estimated from camera height (`register.route_free_camera_height`, 1.4 m).
+
+**Walls without a floor plan** (on by default): FloorSplat finds walls, floor and ceiling in each section and
+starts training with flat seed Gaussians on them, which cuts see-through white walls. It was checked on one building
+(gimbal video) only. Walls not at right angles are skipped; glass, mirrors or large furniture fronts can be taken for
+a wall: check `sections/<s>/walls/planes.json` (`detect`) and the result, and set `walls: {detect: off}` if it looks
+wrong. If the camera was not held at about 1.4 m, set `register: {route_free_camera_height: <m>}`. The flat seeds
+need Brush (LichtFeld trains without them).
+
+Want a quality score? Set `joint: {holdout_frac: 0.1}`. Contiguous stretches of 10% of the images are held out,
+trained without and scored. This doubles joint time.
+
+## 7. Next
+
+- Filming tips that make the link step work: [CAPTURE.md](CAPTURE.md)
+- Errors and fixes: [TROUBLESHOOTING.md](TROUBLESHOOTING.md)
+- Every project.yaml setting with its default: [SETTINGS.md](SETTINGS.md)
+- All stages and files: [../CONTRACT_EN.md](../CONTRACT_EN.md), design and measurements: [TECH_REPORT_EN.md](TECH_REPORT_EN.md)

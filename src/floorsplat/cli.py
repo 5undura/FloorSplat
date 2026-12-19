@@ -1,0 +1,509 @@
+"""floorsplat init / check / status / run"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+import time
+from pathlib import Path
+
+from . import __version__
+from . import config as config_mod
+from .project import Project
+from .stages.base import all_stages, run_all, status
+from .colmap import runner
+from .trainers import REGISTRY
+
+COLMAP_WANT = "4.2.1"   # version verified for the pose_priors schema and pose_prior_mapper options
+BRUSH_WANT = "0.3.0"    # version whose --help option names are used (trainers/brush.py)
+MIN_PHOTOS = 30         # check: fewer photos in a photo folder -> warning (P17-7)
+
+
+def missing_tool_hint(name: str, platform: str = sys.platform, machine: str | None = None) -> str:
+    """What init says for a required tool it did not find: get-tools only where a pinned release exists (and the
+    machine is x86-64, which is all get-tools downloads)."""
+    import platform as _platform
+    from . import get_tools
+    arch = (machine if machine is not None else _platform.machine()).lower()
+    if arch in ("", "amd64", "x86_64", "x64") and any(r.tool == name for r in get_tools.releases_for(platform)):
+        return f"required: run `floorsplat get-tools`, then init again; or install it yourself and set tools: {name}"
+    note = get_tools.NOTES.get("win32" if platform == "win32" else "linux" if platform.startswith("linux") else platform, "")
+    return (f"required: install it yourself and set tools: {name}" + (f"; {note}" if note else ""))
+
+
+def colmap_version(exe: str) -> tuple[str, bool]:
+    """(version, has pose_prior_mapper). First line of `colmap help`: 'COLMAP 4.2.1 (Commit ...)'.
+    Verified on PC (11-29): Windows COLMAP.bat help shows "4.2.1" and pose_prior_mapper"""
+    r = runner.run([exe, "help"], timeout=60)
+    m = re.search(r"COLMAP\s+(\d+\.\d+(?:\.\d+)?)", r.text)
+    return (m.group(1) if m else ""), ("pose_prior_mapper" in r.text)
+
+TEMPLATE = """\
+# FloorSplat project settings. Format: CONTRACT_EN.md, docs/SETTINGS.md
+tools:
+  colmap: null               # path to COLMAP 4.2.1 (COLMAP.bat on Windows, colmap on Linux)
+  brush: null                # path to Brush 0.3.0 (brush_app.exe / brush_app)
+  lichtfeld: null            # optional (GPL, separate program). Enables train.trainer: lichtfeld
+gpu_profile: auto            # auto (nvidia-smi) / 8gb / 12gb / 16gb / 24gb / 32gb
+sections:
+  - name: section1           # letters, digits, _ and - (folder name)
+    video: videos/1.mp4      # replace: a video, or `images: <photo folder>` instead (docs/QUICKSTART.md)
+extract: {min_diff: 4, sharp_ratio: 0.8, max_frames: 1100}   # video frame picking; max_frames: limit (0 = none). Photo folders: extract.max_photos (0 = all)
+register: {matcher: sequential, mapper: incremental, use_floorplan_prior: true}
+train: {trainer: brush, preset: default}
+fill: {holes_only: true}
+"""
+
+
+EXHAUSTIVE_MAX = 300     # photo folders up to this many photos: exhaustive matching (pairs grow with n^2)
+
+
+def photo_matcher_note(inputs: list[tuple[str, Path]]) -> tuple[str, str] | None:
+    """init with photo folders only (P19): photos have no walking order, so sequential matching (20 neighbours by
+    file name) misses pairs. Up to EXHAUSTIVE_MAX photos per folder -> exhaustive; larger -> keep sequential and say
+    how to switch. None when a video is among the inputs (videos are in order)."""
+    if not inputs or any(k != "images" for k, _ in inputs):
+        return None
+    from .stages.extract import list_photos
+    try:
+        n = max(len(list_photos(src)) for _, src in inputs)
+    except (OSError, ValueError):
+        return None
+    if n <= EXHAUSTIVE_MAX:
+        return "exhaustive", (f"register.matcher: exhaustive (photo folder, {n} photos: every pair is matched, "
+                              "so file order does not matter)")
+    return "sequential", (f"register.matcher: sequential ({n} photos; exhaustive is slow above {EXHAUSTIVE_MAX}). "
+                          "If the photos are not named in walking order, set register: {matcher: exhaustive}")
+
+
+def input_warnings(kind: str, src: Path, others=()) -> list[str]:
+    """What is wrong with a section input, in words a first-time user can act on (review 12-17: init accepted a
+    missing path or an iPhone folder of .HEIC files silently)."""
+    if not src.exists():
+        return [f"{src} does not exist"]
+    if kind == "video":
+        return [f"{src} is a folder: use --images for a photo folder"] if src.is_dir() else []
+    if not src.is_dir():
+        return [f"{src} is a file: use --video for a video, --images for a folder of photos"]
+    from .stages.extract import list_photos, unused_photos
+    try:
+        if list_photos(src):
+            return unused_photos(src, exclude=others)
+    except (OSError, ValueError):
+        pass
+    heic = [f for f in src.iterdir() if f.suffix.lower() in (".heic", ".heif") and not f.name.startswith(".")]
+    if heic:
+        return [f"{src}: {len(heic)} .heic photos and no JPG/PNG; convert them to JPG first"]
+    other = unused_photos(src, exclude=others)
+    if other and not other[0].startswith("photos in sub-folders"):
+        return [f"{src}: no JPG/PNG photos; " + other[0]]
+    if any(d.is_dir() for d in src.iterdir()):
+        return [f"{src}: no photos directly in the folder (they are in sub-folders?); point --images at that folder"]
+    return [f"{src}: no JPG/PNG photos"]
+
+
+def cmd_init(a) -> int:
+    root = Path(a.folder)
+    cfg = root / "project.yaml"
+    if cfg.exists():
+        print(f"already exists: {cfg}")
+        return 1
+    for d in ("floorplan", "sections", "merged", "logs"):
+        (root / d).mkdir(parents=True, exist_ok=True)
+    from . import tools_detect as td   # tool auto-detection (PATH, C:/tools, --search folders)
+    found = td.best(td.find_tools(getattr(a, "search", None) or []))
+    text = TEMPLATE
+    inputs = [("images", Path(x)) for x in (getattr(a, "images", None) or [])] + \
+             [("video", Path(x)) for x in (getattr(a, "video", None) or [])]
+    if inputs:
+        names: set[str] = set()
+        lines = []
+        for k, (kind, src) in enumerate(inputs, 1):
+            raw = src.stem if kind == "video" else src.name
+            base = re.sub(r"_+", "_", re.sub(r"[^A-Za-z0-9_-]+", "_", raw)).strip("_")
+            if not base or not raw.isascii():     # 거실 / 방 1 -> photos1 (review 12-17: became "section", "1")
+                base = f"{'photos' if kind == 'images' else 'video'}{k}"
+            name, i = base, 2
+            while name in names:
+                name, i = f"{base}_{i}", i + 1
+            names.add(name)
+            if name != raw:
+                print(f"section {name}: {src}")
+            for w in input_warnings(kind, src, [x for k2, x in inputs if k2 == "images" and x != src]):
+                print("warning:", w)
+            lines.append(f"  - name: {name}\n    {kind}: {td.yaml_path(src.resolve().as_posix())}\n")
+        text = re.sub(r"(?ms)^sections:\n.*?(?=^\S)", "sections:\n" + "".join(lines), text)
+        note = photo_matcher_note(inputs)
+        if note:
+            matcher, msg = note
+            if matcher != "sequential":
+                text = text.replace("register: {matcher: sequential,", f"register: {{matcher: {matcher},")
+            print(msg)
+    for name in ("colmap", "brush", "lichtfeld"):
+        if found[name]:
+            text = td.set_tool_line(text, name, found[name])
+        why = "optional" if name == "lichtfeld" else missing_tool_hint(name)
+        print(f"{name:9}: {'found ' + found[name] if found[name] else f'not found ({why})'}")
+    from . import lingbot as lb       # LingBot-Map 2.0 (optional, non-commercial): C:/3DGS/lingbot etc. + --search
+    lbf = lb.discover(getattr(a, "search", None) or [])
+    text = lb.add_to_yaml(text, lbf)
+    if any(lbf.values()):
+        print(f"LingBot  : found {', '.join(f'{k}={v}' for k, v in lbf.items() if v)} "
+              f"({lb.LICENSE}, register.mode: external only)")
+    cfg.write_text(text, encoding="utf-8")
+    from . import trust               # made here by this user: the GUI need not ask about these tool paths (P18-2)
+    trust.mark_quiet(root)
+    print(f"created: {cfg}  -> " + ("check tool paths" if inputs else "edit tool paths and sections (or use "
+                                     "--images / --video)") + f", then run `floorsplat check {root}`")
+    return 0
+
+
+def cmd_check(a) -> int:
+    p = Project(a.folder)
+    problems: list[str] = []
+    for w in p.warnings():
+        print("warning:", w)
+    t = p.cfg.tools
+    has_colmap = bool(t.colmap and Path(t.colmap).exists())
+    extra = ""
+    if has_colmap:
+        ver, ppm = colmap_version(t.colmap)
+        extra = f" version {ver or '?'}"
+        if not ver and not ppm:
+            extra += " (did not answer `help`: is this the COLMAP program?)"
+        if ver and ver != COLMAP_WANT:
+            extra += f" (verified version is {COLMAP_WANT}; pose_priors format may differ)"
+        if not ppm:
+            extra += " / pose_prior_mapper not found (floor plan position priors fall back to mapper)"
+    unset = "(not set: add the path under tools: in project.yaml)"
+    print(f"COLMAP   : {'ok' if has_colmap else 'missing'}  {t.colmap or unset}{extra}")
+    if not has_colmap:
+        problems.append("COLMAP missing")
+    for name, ad in REGISTRY.items():
+        info = ad.detect(getattr(t, name))
+        mark = "ok" if info.found and not info.missing_options else ("missing options" if info.found else "missing")
+        ver = f" (version {info.version})" if info.version else ""
+        if name == "brush" and info.found and info.version and info.version != BRUSH_WANT:
+            ver += f" (verified version is {BRUSH_WANT}; option names may differ)"
+        path = getattr(t, name)
+        used_here = name == p.cfg.train.trainer
+        if not path and not used_here:
+            print(f"{name:9}: optional, not set")
+            continue
+        print(f"{name:9}: {mark}{ver}  {path or unset}" + (f"  {info.message}" if path else ""))
+        if used_here and mark != "ok":
+            problems.append(f"{name} (train.trainer) {mark}")
+    if p.cfg.train.preset not in REGISTRY[p.cfg.train.trainer].presets():
+        print(f"unknown preset: {p.cfg.train.preset} (available: {list(REGISTRY[p.cfg.train.trainer].presets())})")
+        problems.append("unknown train.preset")
+    for sec, _ in p.sections():
+        if getattr(sec, "import_model", None):
+            print(f"import {sec.name:11}: {sec.import_model} (registration imported, no video needed)")
+            continue
+        if getattr(sec, "images", None):
+            from .stages.extract import list_photos
+            n = len(list_photos(Path(sec.images))) if Path(sec.images).is_dir() else 0
+            if not n:
+                problems.append(f"photos of {sec.name}")
+            print(f"photos {sec.name:11}: {f'{n} photos' if n else 'missing or empty'}  {sec.images}")
+            if Path(sec.images).is_dir():
+                from .stages.extract import unused_photos
+                others = [Path(o.images) for o in p.cfg.sections if getattr(o, "images", None) and o.name != sec.name]
+                for m in unused_photos(Path(sec.images), exclude=others):
+                    print(f"  warning: {m}")
+            if 0 < n < MIN_PHOTOS:
+                print(f"  warning: only {n} photos; a room usually needs {MIN_PHOTOS}+ overlapping photos to register "
+                      "(docs/CAPTURE.md)")
+            continue
+        ok = bool(sec.video) and Path(sec.video).is_file()
+        if not ok:
+            problems.append(f"video of {sec.name}")
+        why = "a folder (photo folders go under images:)" if sec.video and Path(sec.video).is_dir() else "missing"
+        print(f"video {sec.name:12}: {'ok' if ok else why}  {sec.video}")
+    print(f"space (plan.json): {'ok' if p.has_space else 'missing (space features off)'}")
+    from . import gpu
+    vram = gpu.detect_vram_gb()
+    used = gpu.resolve(p.cfg.gpu_profile, vram_gb=vram)
+    jb, jused = gpu.joint_budget(p.cfg.gpu_profile)
+    from . import legacy
+    src = legacy.env_var("VRAM_GB") or "nvidia-smi"
+    print(f"GPU      : {f'{vram} GB ({src})' if vram else 'not detected (nvidia-smi missing)'}, "
+          f"gpu_profile {p.cfg.gpu_profile}: section cap {gpu.PROFILES[used]['section']:,} ({used}), "
+          f"joint budget {jb:,} splats ({jused}" + (", detected GPU wins" if jused != used else "") + ")")
+    if vram and vram < 8:
+        print(f"warning  : {vram} GB GPU: the smallest profile (8gb: 3M splats, 1920 px) was measured on 8 GB and may run "
+              f"out of memory. Lower train.extra_args --max-splats / --max-resolution if training fails")
+    if not vram:
+        print("warning  : GPU memory unknown (nvidia-smi not found): splat budgets assume 8 GB. Set gpu_profile in "
+              "project.yaml or FLOORSPLAT_VRAM_GB if your GPU has more")
+    if check_lingbot(p):
+        problems.append("LingBot (register.mode: external)")
+    from . import tools_detect as td
+    conf = {n: getattr(t, n) for n in td.TOOL_FILES}
+    roots = (getattr(a, "search", None) or []) + td.roots_from_config(conf.values())
+    for n, others in td.other_candidates(td.find_tools(roots), conf).items():
+        for o in others:
+            print(f"other detected candidate {n:9}: {o}")
+    if getattr(a, "verify", False):
+        from . import pins
+        for n in ("colmap", "brush"):
+            state, line = pins.verify(n, getattr(t, n))
+            print(("verify   : " if state == "pinned" else "warning  : ") + line)
+    print(f"\n{len(problems)} problem(s): {', '.join(problems)}" if problems else "\nall required items ok")
+    return 1 if problems else 0
+
+
+def check_lingbot(p: Project, out=print) -> int:
+    """LingBot-Map 2.0 check lines. Returns problem count
+    (counted only if register.mode is external and the poses stage must run LingBot)."""
+    from . import lingbot as lb
+    from .stages.base import StageContext
+    from .stages.poses import Poses
+    needed = p.cfg.register.mode == "external" and any(
+        Poses().applies(StageContext(p, s, sp, lambda m: None)) for s, sp in p.sections())
+    c = lb.check(p.cfg.tools, run_probe=True)
+    if not c["configured"] and not needed:
+        out(f"LingBot  : not configured (optional: fast registration, register.mode external, {lb.LICENSE})")
+        return 0
+    out(f"LingBot  : {c['summary']}  [{lb.LICENSE}: research/testing only, no commercial use of results]")
+    for k, v in c["paths"].items():
+        if v:
+            out(f"  {k:8}: {v}")
+    for w in c["warnings"]:
+        out(f"  warning: {w}")
+    if needed and not c["ok"]:
+        out("  register.mode is external but LingBot is unusable -> poses stage fails (or use register.external_poses)")
+        return 1
+    if p.cfg.register.mode != "external" and c["ok"]:
+        out("  to use: project.yaml register.mode: external (GUI post-processing settings: 'fast registration')")
+    return 0
+
+
+def cmd_status(a) -> int:
+    p = Project(a.folder)
+    rows = status(p)
+    secs = list(dict.fromkeys(r[0] for r in rows))
+    names = [s.name for s in all_stages()]
+    table = {(r[0], r[1]): r[2] for r in rows}
+    from .stages.base import stale_results
+    stale = stale_results(p, rows)
+    for k in stale:
+        table[k] = "stale"
+    mark = {"done": "done", "todo": "todo", "stale": "done*"}
+    # stages that apply somewhere (all-skipped columns hidden: off in project.yaml or not applicable to this data)
+    sec_rows = [x for x in secs if x != "*"]
+    cols = [n for n in names if any(table.get((x, n)) in mark for x in sec_rows)]
+    w = max([len(x) for x in sec_rows] + [7]) + 2
+    if sec_rows and cols:
+        print("section".ljust(w) + "".join(n.ljust(max(len(n), 4) + 2) for n in cols))
+        for x in sec_rows:
+            print(x.ljust(w) + "".join(mark.get(table.get((x, n), ""), "-").ljust(max(len(n), 4) + 2) for n in cols))
+    if "*" in secs:
+        parts = [f"{n} {mark[table[('*', n)]]}" for n in names if table.get(("*", n)) in mark]
+        if parts:
+            print("building".ljust(w) + ", ".join(parts))
+    skipped = [n for n in names if n not in cols and not table.get(("*", n)) in mark]
+    print("(todo = will run, - = not for this section" + ("; done* = settings changed since" if stale else "")
+          + (f"; off or not needed here: {', '.join(skipped)}" if skipped else "") + ")")
+    folder = f'"{a.folder}"' if any(c in str(a.folder) for c in ' &()') else str(a.folder)
+    for (sec, st), why in stale.items():
+        print(f"done* {st}{'' if sec == '*' else ' ' + sec}: {why}")
+    first: dict[str, str] = {}                         # --rerun redoes the later stages too: the earliest is enough
+    for (sec, st) in sorted(stale, key=lambda k: names.index(k[1])):
+        first.setdefault(sec, st)
+    for sec, st in first.items():
+        if sec == "*":
+            print(f"  to redo: floorsplat run {folder} --rerun {st}   (also redoes the later building stages)")
+        else:
+            print(f"  to redo: floorsplat run {folder} --section {sec} --rerun {st}   (also redoes its later stages; "
+                  f"then floorsplat run {folder} to rebuild the building)")
+    return 0
+
+
+def _todo(p: Project, section: str | None, until: str | None) -> list[tuple[str, str]]:
+    names = [s.name for s in all_stages()]
+    last = names.index(until) if until else len(names) - 1
+    return [(sec, st) for sec, st, state in status(p)
+            if state == "todo" and names.index(st) <= last and (section is None or sec in (section,))]
+
+
+def progress_echo(total: int, out=print):
+    """Prefix run_all log lines with '[2/7 +00:12:34]'. Counter advances on each '<stage>: start' line."""
+    t0 = time.time()
+    n = [0]
+    pat = re.compile(r"\] (\w+): (?:start|시작)$")  # stage start line from stages/base.py (시작 = old logs)
+
+    def echo(line: str):
+        if pat.search(line):
+            n[0] += 1
+        el = int(time.time() - t0)
+        out(f"[{min(n[0], total) if total else n[0]}/{total} +{el // 3600:02d}:{el % 3600 // 60:02d}:{el % 60:02d}] {line}")
+    return echo
+
+
+def _check_run_args(p: Project, a) -> None:
+    """Typos in --until / --section fail early with the valid names (12-17 review: '--until trian' gave
+    "'trian' is not in list", an unknown --section ran nothing and said ok)."""
+    names = [s.name for s in all_stages()]
+    if a.until and a.until not in names:
+        raise ValueError(f"--until {a.until}: unknown stage (available: {', '.join(names)})")
+    if a.section:
+        secs = [sec.name for sec, _ in p.sections()]
+        if a.section not in secs:
+            raise ValueError(f"--section {a.section}: no such section in project.yaml (sections: {', '.join(secs)})")
+
+
+def _qa_note(p: Project, since: float = 0.0) -> str:
+    """', qa: N gates failed (...), M warnings -> qa.json' when the stages ran but qa found problems (P19 review: qa
+    ok false while run printed only 'result: ok'). Empty when qa did not run or everything passed."""
+    ply = p.final_ply()
+    try:
+        qt = p.qa_json.stat().st_mtime
+        if qt < ply.stat().st_mtime or qt < since:     # qa older than the final PLY or than this run: not this result
+            return ""
+        q = json.loads(p.qa_json.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    bad = [k for k, v in (q.get("gates") or {}).items() if not v]
+    nw = len(q.get("warnings") or [])
+    if not bad and not nw:
+        return ""
+    parts = (([f"{len(bad)} gate{'s' if len(bad) > 1 else ''} failed ({', '.join(bad)})"] if bad else [])
+             + ([f"{nw} warning{'s' if nw > 1 else ''}"] if nw else []))
+    return f" - qa: {', '.join(parts)} -> {p.qa_json}"
+
+
+def cmd_run(a) -> int:
+    p = Project(a.folder)
+    _check_run_args(p, a)
+    for w in p.warnings():
+        print("warning:", w)
+    todo = _todo(p, a.section, a.until)
+    print(f"stages to run ({len(todo)}): " + (", ".join(f"{s}/{st}" for s, st in todo) or "none"))
+    miss = missing_tools(p, {st for _, st in todo} | ({a.rerun} if getattr(a, "rerun", None) else set()))
+    if miss:
+        print("cannot run: " + "; ".join(miss) + f"\n  -> install it (docs/QUICKSTART.md), set the path under tools: in "
+              f"project.yaml, then `floorsplat check {a.folder}`")
+        return 2
+    if getattr(a, "rerun", None) is None:
+        from . import preflight
+        est = preflight.estimate(p, todo)
+        preflight.report(est, forced=getattr(a, "no_disk_check", False))
+        if not est.disk_ok and not getattr(a, "no_disk_check", False):
+            return 3
+    t_run = time.time()
+    ok = run_all(p, only_section=a.section, until=a.until, echo=progress_echo(len(todo)), rerun=getattr(a, "rerun", None))
+    print()
+    cmd_status(a)
+    print("result:", ("ok" if ok else "FAILED (see logs/)") + _qa_note(p, since=t_run))
+    final = p.final_ply()        # one section: merged/building.ply (link/joint run only with 2+ sections)
+    if final.exists():
+        print("final PLY:", final)
+    return 0 if ok else 1
+
+
+COLMAP_STAGES = {"register", "link"}
+TRAIN_STAGES = {"train", "finetune", "joint"}
+
+
+def missing_tools(p: Project, stages: set[str]) -> list[str]:
+    """Tools the stages about to run need but project.yaml does not point to (checked before any work starts)."""
+    t, out = p.cfg.tools, []
+    if stages & COLMAP_STAGES and not (t.colmap and Path(t.colmap).exists()):
+        out.append(f"COLMAP not found ({t.colmap or 'tools.colmap not set'})")
+    tr = p.cfg.train.trainer
+    if stages & TRAIN_STAGES and not (getattr(t, tr, None) and Path(getattr(t, tr)).exists()):
+        out.append(f"{tr} not found ({getattr(t, tr, None) or f'tools.{tr} not set'})")
+    jc = p.cfg.joint
+    if "joint" in stages and jc.enabled and len(p.cfg.sections) > 1 and tr != "brush" \
+            and not (t.brush and Path(t.brush).exists()):
+        out.append(f"Brush not found ({t.brush or 'tools.brush not set'}); joint training (2+ sections) always "
+                   f"uses Brush. Set tools.brush, or joint: {{enabled: false}}")
+    return out
+
+
+def cmd_get_tools(a) -> int:
+    from .get_tools import GetToolsError, get_tools
+    try:
+        got = get_tools(Path(a.dest) if a.dest else None, only=a.only)
+    except GetToolsError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("stopped (nothing half-done is left; run get-tools again)", file=sys.stderr)
+        return 130
+    for t, exe in got.items():
+        print(f"{t:9}: {exe}")
+    print("next: floorsplat init <project> (finds these by itself"
+          + (f"; add --search {a.dest}" if a.dest else "") + ")")
+    return 0
+
+
+def cmd_gui(a) -> int:
+    try:
+        from .gui.server import serve      # fastapi is an optional gui install ([gui])
+    except ImportError as e:
+        print(f"error: the GUI needs extra packages ({e.name}): pip install \"floorsplat[gui]\"", file=sys.stderr)
+        return 2
+    return serve(a.folder, port=a.port, open_browser=a.open) or 0
+
+
+def main(argv=None) -> int:
+    for stream in (sys.stdout, sys.stderr):        # `floorsplat run ... > run.log`: write lines as they come
+        try:
+            stream.reconfigure(line_buffering=True)
+        except (AttributeError, ValueError):
+            pass
+    ap = argparse.ArgumentParser(prog="floorsplat", description="One-click 3DGS for indoor spaces")
+    ap.add_argument("--debug", action="store_true", help="show the full Python traceback on errors")
+    ap.add_argument("--version", action="version", version=f"floorsplat {__version__}")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("init", help="create a project folder and project.yaml"); s.add_argument("folder"); s.set_defaults(f=cmd_init)
+    s.add_argument("--search", action="extend", nargs="+", default=[], help="folders to search for tools (e.g. D:/tools), depth 4")
+    s.add_argument("--images", action="append", metavar="FOLDER", help="photo folder = one section (repeatable)")
+    s.add_argument("--video", action="append", metavar="FILE", help="video file = one section (repeatable)")
+    s = sub.add_parser("check", help="check tools, videos and settings"); s.add_argument("folder")
+    s.add_argument("--verify", action="store_true", help="also compare COLMAP / Brush SHA256 with docs/TOOLS_PIN.md")
+    s.set_defaults(f=cmd_check)
+    s.add_argument("--search", action="extend", nargs="+", default=[], help="folders to search for other candidates")
+    s = sub.add_parser("status", help="section x stage progress"); s.add_argument("folder"); s.set_defaults(f=cmd_status)
+    s = sub.add_parser("run", help="run unfinished stages in order")
+    s.add_argument("folder"); s.add_argument("--section", help="only this section (name in project.yaml)")
+    s.add_argument("--until", help="stop after this stage: " + ", ".join(st.name for st in all_stages()))
+    s.add_argument("--rerun", metavar="STAGE", help="rerun from this stage, including finished ones "
+                   "(previous results kept: train -> new _2 folder, others -> _prev_<time>)")
+    s.add_argument("--no-disk-check", action="store_true", help="run even if free disk looks too small")
+    s.set_defaults(f=cmd_run)
+    s = sub.add_parser("get-tools", help="download the pinned COLMAP / Brush builds (SHA256 checked) into a tools folder")
+    s.add_argument("--dest", help="folder to unpack into (default: C:/tools on Windows, ~/tools on Linux; both are "
+                   "searched by init)")
+    s.add_argument("--only", choices=["colmap", "brush"], help="just this tool")
+    s.set_defaults(f=cmd_get_tools)
+    s = sub.add_parser("gui", help="local web UI (127.0.0.1)"); s.add_argument("folder"); s.add_argument("--port", type=int, default=8765); s.add_argument("--open", action="store_true", help="open browser"); s.set_defaults(f=cmd_gui)
+    a = ap.parse_args(argv)
+    try:
+        return a.f(a)
+    except (config_mod.ConfigError, FileNotFoundError, KeyError, ValueError) as e:
+        if a.debug:
+            raise
+        print("error:", e, file=sys.stderr)
+        if isinstance(e, FileNotFoundError) and str(getattr(e, "filename", "") or "").endswith("project.yaml"):
+            print(f"  -> no project here yet: `floorsplat init {getattr(a, 'folder', '<folder>')} --images <photo folder>` "
+                  "(or --video <file>) creates one", file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        print("stopped (Ctrl+C). Finished stages are kept; run the same command again to continue.", file=sys.stderr)
+        return 130
+    except Exception as e:  # noqa: BLE001  (unexpected: short message, details with --debug)
+        if a.debug:
+            raise
+        print(f"unexpected error: {type(e).__name__}: {e}", file=sys.stderr)
+        print("  stage logs: <project>/logs/. Run again with --debug for the full traceback, and include it when "
+              "reporting an issue.", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
