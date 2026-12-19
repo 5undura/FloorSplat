@@ -6,14 +6,14 @@
 
 ## 1. 설치
 
-먼저 있어야 하는 것 (FloorSplat 는 시스템에 아무것도 설치하지 않음. COLMAP·Brush 는 아래 `get-tools` 로 받아도 됨):
+먼저 있어야 하는 것 (FloorSplat 은 시스템에 아무것도 설치하지 않음. COLMAP·Brush 는 아래 `get-tools` 로 받아도 됨):
 - Python 3.10 이상 (설치할 때 "Add python.exe to PATH" 체크)
 - COLMAP 4.2.1 Windows CUDA 빌드 (`COLMAP.bat`). 검증된 버전은 4.2.1 뿐 (다른 버전은 옵션 이름이 다를 수 있어 `floorsplat check` 가 경고)
 - Brush 0.3.0 (`brush_app.exe`) — 기본 학습기
 - (선택) LichtFeld Studio v0.5.4.3 — 고화질, GPL, 별도 프로그램. 빌드 방법: https://github.com/MrNeRF/LichtFeld-Studio
 
 그다음 `floorsplat\windows\install.bat` 더블클릭.
-- `floorsplat\.venv` (이 도구 전용 Python 환경)를 만들고 FloorSplat 와 필요한 패키지(GUI, DXF, scipy)를 그 안에만 설치. 예전 설치(`저장소\.venv`)가 있으면 그것을 계속 씀
+- `floorsplat\.venv` (이 도구 전용 Python 환경)를 만들고 FloorSplat 과 필요한 패키지(GUI, DXF, scipy)를 그 안에만 설치. 예전 설치(`저장소\.venv`)가 있으면 그것을 계속 씀
 - 다시 실행하면 `.venv` 는 그대로 두고 패키지만 갱신. 꼬이면 `.venv` 폴더를 지우고 다시 실행
 - `.venv` 는 git 에 안 올라감 (GitHub Desktop 변경 목록에도 안 보임)
 

@@ -5,7 +5,7 @@ English version of [TECH_REPORT.md](TECH_REPORT.md) (Korean).
 A pipeline that turns indoor video into one 3D Gaussian Splatting model (PLY) in a single building coordinate frame.
 
 - Written: 2026-12-14
-- Code covered: `floorsplat` branch (after 06e417b)
+- Code covered: release 0.1.0
 - Related documents:
   - Usage: [USAGE_EN.md](USAGE_EN.md)
   - Settings: [SETTINGS.md](SETTINGS.md)

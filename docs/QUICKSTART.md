@@ -5,8 +5,7 @@ From videos to one building PLY. Every project.yaml setting: [SETTINGS.md](SETTI
 ## 1. Install FloorSplat
 
 You need Python 3.10+ (python.org; on Windows tick "Add python.exe to PATH"), an NVIDIA GPU with a recent driver
-(`nvidia-smi` should work in a terminal) and git. Get the code (the package is on the `floorsplat` branch, in the
-`floorsplat/` folder):
+(`nvidia-smi` should work in a terminal) and git. Get the code:
 ```
 git clone https://github.com/5undura/FloorSplat.git
 ```
@@ -39,7 +38,7 @@ folder that is already there. (Windows without a terminal: `floorsplat\.venv\Scr
 | Brush | 0.3.0 | github.com/ArthurBrussee/brush releases (`brush_app.exe` / `brush_app`) |
 
 Or put them anywhere yourself. `C:\tools\...`, `~/tools`, `/opt`, `~/.local/bin` or a folder on PATH is found
-automatically. Other folders: pass `--search <folder>`, or on Windows set the environment variable `FLOORSPLAT_TOOLS`
+automatically. Other folders: pass `--search <folder>`, or set the environment variable `FLOORSPLAT_TOOLS`
 to that folder.
 
 Linux is **experimental**: the test suite runs there, but a full real run has not been done yet, and COLMAP with CUDA

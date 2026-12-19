@@ -9,8 +9,11 @@ versions may change the project.yaml format (the changes are listed here).
 - `link.ba_backend: caspar` (off by default): the whole-building bundle adjustment can use COLMAP's GPU backend
   Caspar (COLMAP 4.1+ builds made with Caspar; the official Windows zip is not). A COLMAP without it falls back to
   Ceres. Not yet measured on real data.
+- New README front page (banner, badges, overview, flow chart, team credits by GitHub ID). The rename pass also fixes
+  articles and Korean particles, leaves the cited paper alone and checks `--name`; `FLOORSPLAT_TOOLS` is read by `init`
+  on every OS, not only by the Windows script.
 - `scripts/export_public.py` renames the public copy to FloorSplat (`--name`, default `floorsplat`): text, file and folder
-  names, byte for byte so the Windows scripts keep CRLF; the cited FloorSplat (CVPR 2025) paper is left as is.
+  names, byte for byte so the Windows scripts keep CRLF; the cited IndoorGS (CVPR 2025) paper is left as is.
 - Ready for the public rename: files and settings named after the product (LingBot done marker and depth file,
   `~/.floorsplat`, `FLOORSPLAT_VRAM_GB`, `FLOORSPLAT_HOME`) are still read under the old name after the rename (`legacy.py`).
 - Review 20: a rejected Caspar result is never left as the step's output (Caspar writes to `<step>_caspar`, only a
@@ -286,7 +289,7 @@ corridors and rooms), two corridors and four rooms, about 7,200 frames from an O
 
 ### Experiments
 - `experiments/interiorgs/walk.py`: plans a walking route through a 3DGS scene (InteriorGS compressed PLY or a plain
-  PLY), renders overlapping captures on the CPU, makes an FloorSplat project from them and scores the plan-free placement
+  PLY), renders overlapping captures on the CPU, makes a FloorSplat project from them and scores the plan-free placement
   against the true route, plus geometry (Chamfer-L1, F1 at 5 cm) of the final PLY against the scene. Scenes are not
   included (non-commercial research data, no redistribution).
 
