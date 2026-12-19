@@ -10,10 +10,11 @@ You need Python 3.10+ (python.org; on Windows tick "Add python.exe to PATH"), an
 git clone https://github.com/5undura/FloorSplat.git
 ```
 
-**Windows (no terminal)**: double-click `windows\install.bat`. It makes a private Python environment in
-`floorsplat\.venv` and installs everything there. Nothing is installed system-wide. To type the `floorsplat` commands
-below in a terminal afterwards, first run `floorsplat\.venv\Scripts\activate` (or call
-`floorsplat\.venv\Scripts\floorsplat.exe` directly). The double-click scripts in `windows\` need neither.
+**Windows (no terminal)**: in the package folder (the one with `pyproject.toml`), double-click
+`windows\install.bat`. It makes a private Python environment `.venv` in that folder and installs everything there.
+Nothing is installed system-wide. To type the `floorsplat` commands below in a terminal afterwards, first run
+`.venv\Scripts\activate` in that folder (or call `.venv\Scripts\floorsplat.exe` directly). The double-click
+scripts in `windows\` need neither.
 
 **Terminal (Windows or Linux)**:
 ```
@@ -30,7 +31,9 @@ floorsplat get-tools
 ```
 downloads the exact COLMAP and Brush builds below from their release pages, checks the SHA256 against
 [TOOLS_PIN.md](TOOLS_PIN.md) and unpacks them into `C:\tools` (Linux: `~/tools`, Brush only). It never overwrites a
-folder that is already there. (Windows without a terminal: `floorsplat\.venv\Scripts\floorsplat.exe get-tools`.)
+folder that is already there. (Windows without a terminal: double-click `windows\get_tools.bat`.) Tools you get
+after making a project: run `floorsplat init <project>` again (it fills only the empty `tools:` paths) or set them in
+the GUI (Menu > Build settings > Programs).
 
 | Tool | Version | Where |
 |---|---|---|
@@ -83,12 +86,16 @@ floorsplat check D:/scan/my_building
 ```
 Look at the last line: `all required items ok` means you can run. Lines saying `optional`, `not configured`,
 `other detected candidate` or `space (plan.json): missing` (no floor plan) are fine. The GPU line shows the splat
-budget the final training will use. Example:
+budget the final training will use. Example (one video section, tools from `get-tools`, 12 GB GPU):
 ```
-COLMAP   : ok  C:/tools/colmap/bin/colmap.exe version 4.2.1
+COLMAP   : ok  C:/tools/colmap/COLMAP.bat version 4.2.1
 brush    : ok (version 0.3.0)  C:/tools/brush/brush_app.exe
 lichtfeld: optional, not set
-GPU      : 12 GB (nvidia-smi), gpu_profile auto: ...
+video corridor    : ok  D:/capture/corridor.mp4
+space (plan.json): missing (space features off)
+GPU      : 12 GB (nvidia-smi), gpu_profile auto: section cap 4,000,000 (12gb), joint budget 5,000,000 splats (12gb)
+LingBot  : not configured (optional: fast registration, …)
+
 all required items ok
 ```
 Exact tool downloads and their SHA256: [TOOLS_PIN.md](TOOLS_PIN.md).
