@@ -131,8 +131,8 @@ so far been shown only when starting from a rough existing layout.
 Optional, off by default: LichtFeld Studio (GPL, separate program), LingBot-Map 2.0 (CC BY-NC 4.0 — non-commercial only;
 registration was 3.5–4.7× faster on two corridor sections). If 2.0 is not installed, LingBot-Map 1.0 is used instead
 ([github.com/Robbyant/lingbot-map](https://github.com/Robbyant/lingbot-map), code and weights Apache-2.0): commercial
-users can use 1.0 or plain COLMAP (`register.mode: two_pass`). The 1.0 path is not yet verified on a GPU
-([docs/LINGBOT_V1.md](docs/LINGBOT_V1.md)).
+users can use 1.0 or plain COLMAP (`register.mode: two_pass`). The 1.0 path was run on one section with an
+RTX 5090; 12 GB GPUs need extra settings and 8 GB is probably too small ([docs/LINGBOT_V1.md](docs/LINGBOT_V1.md)).
 
 ## Limits
 

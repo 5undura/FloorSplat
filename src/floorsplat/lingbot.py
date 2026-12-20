@@ -290,16 +290,22 @@ def check(tools, run_probe: bool = True, base: Path | None = None) -> dict:
                 if d.get("viser_error"):
                     out["problems"].append("viser missing: batch_demo.py imports lingbot_map.vis (pip install -e "
                                            "\".[vis]\" in the lingbot-map clone)")
+                if d.get("torchvision_error"):      # imported by lingbot_map/utils/load_fn.py, not in its pyproject.toml
+                    out["problems"].append("torchvision does not import in this python: batch_demo.py needs it and the "
+                                           "clone's pyproject.toml does not install it (pip install the build matching "
+                                           f"torch {d.get('torch')}): {d['torchvision_error']}")
                 out["flashinfer"] = "real" if real_fi and os.name != "nt" else "sdpa"
             else:
                 if not real_fi and shim is None:
                     out["problems"].append("neither flashinfer nor shim (floorsplat/_vendor/flashinfer_shim) found")
                 out["flashinfer"] = "real" if real_fi and os.name != "nt" else "shim"
-            if ver == 1 and d.get("gpu_mem_gb") and d["gpu_mem_gb"] < 12:
-                out["warnings"].append(f"GPU memory {d['gpu_mem_gb']} GB: LingBot-Map 1.0 memory use is not measured "
-                                       "by FloorSplat; if it runs out, add register.lingbot_args [--num_scale_frames, 2] "
-                                       "(its README, 'Running on Limited GPU Memory')")
-            elif d.get("gpu_mem_gb") and d["gpu_mem_gb"] < 12:
+            if ver == 1 and d.get("gpu_mem_gb") and d["gpu_mem_gb"] < v1.DEFAULT_MEM_GB:
+                out["warnings"].append(
+                    f"GPU memory {d['gpu_mem_gb']} GB: LingBot-Map 1.0 used about 18 GB with its defaults and 11 GB with "
+                    f"register.lingbot_args: {v1.LOW_MEMORY_ARGS} (less accurate poses; docs/LINGBOT_V1.md)"
+                    + ("; loading its weights alone takes about 9 GB, so this GPU is probably too small"
+                       if d["gpu_mem_gb"] < v1.LOAD_MEM_GB else ""))
+            elif ver != 1 and d.get("gpu_mem_gb") and d["gpu_mem_gb"] < 12:
                 out["warnings"].append(f"GPU memory {d['gpu_mem_gb']} GB: may be short for 1,100 images "
                                        f"(~22 GB used on 5090, incl. training)")
     elif not run_probe:

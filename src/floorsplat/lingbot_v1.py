@@ -5,17 +5,17 @@
 apache-2.0); 2.0 is CC BY-NC 4.0. Sources and caveats: docs/LINGBOT_V1.md. Not vendored: its own clone, venv and
 weights, set with tools.lingbot1_python / lingbot1_repo / lingbot1_checkpoint (never shared with the 2.0 keys).
 
-Run (read from demo_render/batch_demo.py and demo_render/demo.py of the clone, commit 238d9d7, 2026-12-10; untested on
-a GPU by FloorSplat):
+Run (read from demo_render/batch_demo.py and demo_render/demo.py of the clone, commit 238d9d7, 2026-12-10; run on an RTX
+5090, Windows, 2026-12-21):
   <venv python> <clone>/demo_render/batch_demo.py --input_folder <frames> --output_folder <out>/raw
       --model_path <lingbot-map.pt> --image_extension .jpg --mode streaming --keyframe_interval <k>
       --no_render --save_predictions [--use_sdpa] [--compile]
   - --input_folder holding images directly = one scene named after the folder: <out>/raw/<folder name>/frame_%06d.npz
     (one per image in sorted path order: glob *.jpg + *.JPG, sorted(set(...)), no stride or first_k by default)
   - each frame npz: extrinsic [3,4] world-to-camera (OpenCV axes; demo.postprocess inverts the camera head's c2w),
-    intrinsic [3,3] at processing size (principal point W/2, H/2), depth [h,w,1], depth_conf [h,w], plus pose_enc,
-    world_points, images. Processing size: width 518, height round(H 518 / W / 14) * 14, center-cropped to 518 if taller
-    (4K 16:9 -> 518x294, no crop)
+    intrinsic [3,3] at processing size (principal point W/2, H/2), depth [h,w,1], depth_conf [h,w], plus pose_enc
+    and images (+ one meta.npz per scene). Processing size: width 518, height round(H 518 / W / 14) * 14, center-cropped
+    to 518 if taller (16:9 -> 518x294, no crop)
   - batch_demo.py keyframe_interval defaults to 1 (demo.py picks ceil(n / 320) itself above 320 frames: trained with
     320 views): we pass the same rule. --use_sdpa when flashinfer is missing (always on Windows; 1.0 has its own SDPA
     path, no stub needed). --compile only when register.lingbot_compile is true (opt-in upstream)
@@ -23,7 +23,7 @@ a GPU by FloorSplat):
   - exit code = number of failed scenes; "No scenes to process." exits 0 (caught here: no frame npz)
 convert() then writes <out>/manifest.json + <out>/000000_<n>.npz in the 2.0 layout (poses_c2w, intrinsics,
 raw_indices, depth/depth_conf when asked) so external_poses.read_lingbot / read_lingbot_depth read both versions.
-The raw per-frame files are kept (about 5 MB per frame: images and world points are saved too).
+The raw per-frame files are kept (about 3 MB per frame: images are saved too).
 """
 from __future__ import annotations
 
@@ -43,6 +43,16 @@ MIN_WEIGHTS_BYTES = 1 << 30                           # 4.6 GB on Hugging Face
 RAW = "raw"                                           # <out>/raw = batch_demo.py --output_folder
 TRAIN_VIEWS = 320                                     # README: trained with video RoPE on 320 views
 EXTS = (".jpg",)                                      # frames/ holds f_*.jpg; batch_demo also globs the upper case
+# Windows run env. The KV cache grows every frame and PyTorch's default allocator keeps the outgrown blocks: 100 frames
+# reserved 75 GiB for 14.6 GiB in use, which Windows spills to system RAM (RTX 5090, torch 2.8.0, 2026-12-21: 52.9 s,
+# with the CUDA async allocator 17.9 GiB and 12.7 s, poses bit-identical). expandable_segments is not supported on
+# Windows and max_split_size_mb made it far slower.
+ALLOC_CONF = "backend:cudaMallocAsync"
+# GPU memory, same run (236 frames 518x294): 18.3 GiB reserved with the defaults, 10.7 GiB with LOW_MEMORY_ARGS
+# (--num_scale_frames 2 alone failed under a 12 GiB cap); loading the weights alone takes 8.7 GiB, so 8 GB is too small.
+LOW_MEMORY_ARGS = "[--num_scale_frames, 2, --kv_cache_sliding_window, 16]"
+DEFAULT_MEM_GB = 20                                   # below this: suggest LOW_MEMORY_ARGS
+LOAD_MEM_GB = 10                                      # below this: the weights do not fit while loading
 PROBE_EXTRA = r"""
 try:
     import lingbot_map
@@ -54,6 +64,11 @@ try:
     o["viser"] = str(getattr(viser, "__version__", "?"))
 except Exception as e:
     o["viser_error"] = repr(e)[:200]
+try:
+    import torchvision
+    o["torchvision"] = str(torchvision.__version__)
+except Exception as e:
+    o["torchvision_error"] = repr(e)[:200]
 """
 
 
@@ -118,8 +133,11 @@ def command(r: dict, frames: Path, out: Path, n_frames: int, use_sdpa: bool, com
 
 def env_with(base: dict | None = None) -> dict:
     """Run env: batch_demo.py imports `demo` from its own folder (sys.path[0]) and lingbot_map from the venv
-    (pip install -e). PYTHONUNBUFFERED for live logs; utf-8 for non-ASCII logs."""
+    (pip install -e). PYTHONUNBUFFERED for live logs; utf-8 for non-ASCII logs. Windows: ALLOC_CONF unless the user
+    set an allocator (measurements there)."""
     env = dict(os.environ if base is None else base)
+    if os.name == "nt" and not (env.get("PYTORCH_CUDA_ALLOC_CONF") or env.get("PYTORCH_ALLOC_CONF")):
+        env["PYTORCH_CUDA_ALLOC_CONF"] = ALLOC_CONF
     env["PYTHONUNBUFFERED"] = "1"
     env.setdefault("PYTHONIOENCODING", "utf-8")
     return env
