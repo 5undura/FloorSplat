@@ -53,6 +53,11 @@ has to be built from source.
 
 **Terminal**:
 ```
+floorsplat init <folder>
+```
+creates the project folder and its `project.yaml`. You can also name the captures right away. The paths below are
+only examples; replace them with your own files:
+```
 floorsplat init D:/scan/my_building --video D:/capture/corridor.mp4 --images D:/capture/lobby_photos
 ```
 Each `--video` / `--images` becomes one section (repeat them in walking order). Or run `init` without them and
@@ -73,7 +78,10 @@ LingBot) are filled in too; they are only used if you turn them on.
 assumed camera height of 1.4 m (set `register: {route_free_camera_height: 1.6}` if you held it higher). With several
 sections, each one is attached to an earlier one by matching photos near the start and end of both captures, so
 **let consecutive captures overlap** (start the next video where the last one ended). A section that cannot be
-attached is put beside the others with a warning in `report.html`; move it in the web UI ("Adjust Position").
+attached is put beside the others with a warning in `report.html`. To move it: with a floor plan, use **Adjust
+position in the building** in the web UI; without one, edit `merged/layout.json` (change that section's
+`matrix_4x4`: its last column is the x, y, z shift in metres; set `"source": "manual"`), then
+`floorsplat run D:/scan/my_building --rerun merge`.
 A floor plan (evacuation map photo, DXF, SVG) is optional and helps with look-alike corridors.
 
 `floorsplat init --images` sets `register: {matcher: exhaustive}` by itself for a folder of up to 300 photos (any order
@@ -84,7 +92,7 @@ works). Above that it keeps `sequential` (photos named in walking order); switch
 ```
 floorsplat check D:/scan/my_building
 ```
-Look at the last line: `all required items ok` means you can run. Lines saying `optional`, `not configured`,
+Look at the last line: `all required items ok` means you can run. A project made on another PC first lists its program paths and checks files only (`programs not run: project not trusted`); if they are yours to run, add `--trust`. Lines saying `optional`, `not configured`,
 `other detected candidate` or `space (plan.json): missing` (no floor plan) are fine. The GPU line shows the splat
 budget the final training will use. Example (one video section, tools from `get-tools`, 12 GB GPU):
 ```
@@ -97,6 +105,12 @@ GPU      : 12 GB (nvidia-smi), gpu_profile auto: section cap 4,000,000 (12gb), j
 LingBot  : not configured (optional: fast registration, …)
 
 all required items ok
+```
+Without an NVIDIA driver (or when `nvidia-smi` is not on PATH) the GPU line says `not detected` and one more line
+appears. It is only a warning: the run uses the 8 GB budgets, which are safe but smaller. Set `gpu_profile` in
+`project.yaml` (or the environment variable `FLOORSPLAT_VRAM_GB`) if your GPU has more memory.
+```
+warning  : GPU memory unknown (nvidia-smi not found): splat budgets assume 8 GB. Set gpu_profile in project.yaml or FLOORSPLAT_VRAM_GB if your GPU has more
 ```
 Exact tool downloads and their SHA256: [TOOLS_PIN.md](TOOLS_PIN.md).
 
