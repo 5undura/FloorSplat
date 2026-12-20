@@ -75,4 +75,4 @@ Log: `logs/<section>_poses_lingbot.log`. Install steps: USAGE_EN.md, "Installing
 - **LichtFeld Studio** (`train: {trainer: lichtfeld}`): GPL, built separately. Higher per-section quality; not used
   by joint.
 - **LingBot-Map** (`register: {mode: external}`): CC BY-NC, **non-commercial use only**. 3.5–4.7× faster
-  registration on the validation data. `floorsplat check` shows whether it is usable.
+  registration on two corridor sections. `floorsplat check` shows whether it is usable.
