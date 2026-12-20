@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import json
 import os
 import re
@@ -655,6 +656,9 @@ def cmd_run(a) -> int:
             print("  -> fix the video / photo folder path under sections: in project.yaml")
         if miss:
             print("  -> install it (docs/QUICKSTART.md) and set the path under tools: in project.yaml")
+        hint = colmap_free_hint(miss, todo, shell_path(a.folder))
+        if hint:
+            print("  -> " + hint)
         print(f"  then `floorsplat check {shell_path(a.folder)}`")
         return 2
     if getattr(a, "rerun", None) is None:
@@ -728,6 +732,15 @@ def trainer_problems(p: Project, stages: set[str]) -> list[str]:
 
 COLMAP_STAGES = {"register", "link"}
 TRAIN_STAGES = {"train", "finetune", "joint"}
+NO_COLMAP_STAGES = ("extract", "prior", "poses")     # the stages before register (all_stages order)
+
+
+def colmap_free_hint(miss: list[str], todo: list[tuple[str, str]], folder: str) -> str:
+    """When COLMAP is what is missing and frame extraction is still to do: say that it can run without COLMAP."""
+    if not any(m.startswith("COLMAP not found") for m in miss) or not any(st == "extract" for _, st in todo):
+        return ""
+    return (f"the stages before register ({', '.join(NO_COLMAP_STAGES)}) do not need COLMAP: "
+            f"`floorsplat run {folder} --until extract` extracts the frames now")
 
 
 def missing_tools(p: Project, stages: set[str]) -> list[str]:
@@ -758,8 +771,11 @@ def cmd_get_tools(a) -> int:
         return 130
     for t, exe in got.items():
         print(f"{t:9}: {exe}")
-    print("next: floorsplat init <project> (finds these by itself"
-          + (f"; add --search {shell_path(a.dest)}" if a.dest else "") + ")")
+    if a.dest:
+        print(f"next: floorsplat init <project> --search {shell_path(a.dest)} (init finds tools in the default folder "
+              f"by itself; you used --dest, so add --search with that folder)")
+    else:
+        print("next: floorsplat init <project> (init finds tools in the default folder by itself)")
     return 0
 
 
@@ -819,11 +835,27 @@ def quiet_broken_pipe() -> int:
     return 1
 
 
+def stdout_closed(e: BaseException) -> bool:
+    """A write to a pipe whose reader is gone: BrokenPipeError on POSIX; on Windows it is often
+    OSError(EINVAL) instead. Only counted when stdout itself can no longer be flushed."""
+    if isinstance(e, BrokenPipeError):
+        return True
+    if not isinstance(e, OSError) or e.errno not in (errno.EPIPE, errno.EINVAL):
+        return False
+    try:
+        sys.stdout.flush()
+    except (OSError, ValueError):
+        return True
+    return False
+
+
 def main(argv=None) -> int:
     try:
         return _main(argv)
-    except BrokenPipeError:
-        return quiet_broken_pipe()
+    except OSError as e:
+        if stdout_closed(e):
+            return quiet_broken_pipe()
+        raise
 
 
 def _main(argv=None) -> int:
@@ -903,6 +935,8 @@ def _main(argv=None) -> int:
         print("stopped (Ctrl+C). Finished stages are kept; run the same command again to continue.", file=sys.stderr)
         return 130
     except Exception as e:  # noqa: BLE001  (unexpected: short message, details with --debug)
+        if stdout_closed(e):
+            return quiet_broken_pipe()
         if a.debug:
             traceback.print_exc()
         print(f"unexpected error: {type(e).__name__}: {e}", file=sys.stderr)

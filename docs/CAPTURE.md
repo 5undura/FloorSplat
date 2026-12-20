@@ -18,6 +18,18 @@ corridors).
 - Keep one capture session per building. Do not mix videos filmed on different days with furniture moved, or with
   different lighting, into one project.
 
+### Small home or flat: one clip or several?
+
+Each video (or photo folder) is exactly one section; FloorSplat does not cut one file into several sections.
+
+- **One continuous clip through a few small rooms works**: it becomes a single section, registered and trained as
+  one piece, and the result is `merged/building.ply` (link and joint run only with 2+ sections). Keep it in the
+  3–8 minute range above: a longer clip is thinned to `extract.max_frames` (1,100) frames, so each room gets fewer.
+- **Longer walks or many rooms: split them**, one clip per room or per stretch, each starting where the last one
+  ended (overlap a few steps, film the doorway from both sides). Stop and restart the recording, or cut one long
+  file into overlapping parts with a video editor.
+- Neither has been tested on a real home yet; the validation building used one clip per corridor or room.
+
 ## Moving the camera
 
 - **Walk slowly** and turn slowly. Fast head turns blur frames and break the frame-to-frame chain.
@@ -62,3 +74,25 @@ corridors).
 - Photos instead of video: about one photo per step, each overlapping the last by more than half.
 - Turn off digital stabilization modes that crop or warp the frame if your camera allows it. A gimbal is better.
 - Fixed white balance if possible.
+
+### Phone video
+
+Frames are read with OpenCV (`cv2.VideoCapture`, its built-in FFmpeg). Phone video has not been tested on a real
+capture, so treat the points below as precautions. `floorsplat check` opens every video and says when one cannot be
+read; after `floorsplat run <project> --until extract`, look at a few images in `sections/<name>/frames`.
+
+- **Codec**: H.264 ("Most Compatible" on iPhone) is the safe choice. H.265 / HEVC often does not play in the web
+  UI's video preview (the browser cannot decode it; the timeline still works). Whether extraction decodes it depends
+  on the OpenCV build: untested.
+- **Rotation**: FloorSplat does not read the rotation tag itself; it uses the frames as OpenCV returns them. Untested:
+  check that the extracted frames are upright. Keep one orientation for the whole clip.
+- **Frame rate**: new extractions record each kept frame's timestamp from the video (frames/done.json `times_s`),
+  and route priors use it, so variable frame rate (common on phones) no longer shifts route checkpoint times.
+  Frames extracted by an older version keep frame number / nominal fps until `--rerun extract`. Frame thinning
+  (extract.max_frames) still spaces frames by frame number. A video reporting no usable frame rate (0, NaN,
+  over 1000 fps) is refused; re-save it at constant frame rate. Use a fixed frame rate if the camera app offers it.
+- **Stabilization**: see above (cropping / warping modes off if possible). The effect of phone stabilization on
+  registration is untested.
+- **HDR**: FloorSplat does no HDR conversion (no tone mapping). When ffprobe is installed, extract warns about HLG
+  or PQ (HDR10) video: its colors can look washed out. Film SDR (turn HDR / Dolby Vision video off), or convert to
+  SDR first. HDR clips are otherwise untested.

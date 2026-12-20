@@ -5,6 +5,34 @@ versions may change the project.yaml format (the changes are listed here).
 
 ## [Unreleased]
 
+### Fixed: front of the pipeline (12-20)
+- two_pass with route priors: when pair verification is skipped (pass-1 reference poses under half, or reading them
+  / verifying fails) after a strided pass 1 (`register.pass1_stride` > 1), all images are now mapped on db.db
+  instead of keeping the pass-1 model of every 3rd image. `colmap/verify.done` is written atomically; an unreadable
+  one is redone instead of skipping verification.
+- New setting `register.min_registered` (default 0.3): a new registration with fewer images in the model used fails
+  with ways out; between it and `min_registered_frac` the result message carries a warning. Finished registrations
+  are not re-judged.
+- Variable frame rate video: extract records each kept frame's video timestamp (`frames/done.json` `times_s`,
+  `duration_s`, `vfr`) and prior / anchored retiming use it. Older done.json files keep frame number / fps (no
+  rerun). A video reporting NaN, <= 0 or > 1000 fps is refused with a message.
+- Photo folders are read in natural name order (IMG_2 before IMG_10) for new extractions; finished extractions keep
+  their frames. EXIF capture time is not used.
+- The model chosen from `sparse/` is checked record by record: a 0-byte or truncated `images.bin` is skipped for the
+  next largest model instead of crashing or being trusted by its header count.
+- LingBot: a truncated npz is a clean "cannot read" error (a leftover output folder is moved to `_failed`); a pose
+  with nan/inf drops that frame only (`register.external_min_frac` still applies); a warning when LingBot saw under
+  60% of the image height or width (portrait video into 512x288) suggests `register.mode` two_pass or self.
+- The poses stage refuses a photo folder with several cameras/lenses before running LingBot (register refused it
+  only afterwards).
+- Single-camera photo folders: the EXIF 35 mm focal length sets the COLMAP prior focal length when COLMAP had none
+  (first photo re-saved upright). Video sections are unchanged.
+- extract: a full drive deletes the partial frames of the failed run (instead of moving them aside on every retry)
+  and says how much space is free; a failed done.json write is a clean stage failure.
+- extract warns about HDR (HLG / PQ) video when ffprobe is installed (no tone mapping).
+- Photos left out for another size / unreadable are logged as warnings; `floorsplat check` disk estimates no longer
+  cap the frame size at 4K (48 MP photos).
+
 ### Security (12-20)
 - `floorsplat check` no longer runs the programs a received project names (COLMAP `help`, trainer `--help`/`--version`,
   the LingBot torch probe) until the project is trusted on this PC; it lists the paths and how to confirm them with
@@ -22,6 +50,22 @@ versions may change the project.yaml format (the changes are listed here).
 - A binary PLY whose header claims more data than the file holds (or a negative count) is refused before any
   allocation.
 - `check` warns about inputs that resolve outside the project folder.
+
+### Newcomer feedback (Linux, no GPU) (12-20)
+- `floorsplat run` refused for a missing COLMAP now adds that the stages before register (extract, prior, poses) do
+  not need it: `floorsplat run <project> --until extract`. The GUI's Build block says the same.
+- `get-tools` next hint: init finds tools in the default folder by itself; after `--dest` it shows
+  `init <project> --search <dest>`.
+- GUI: the help and the Build step no longer say a route and checkpoints are required (optional, with a floor plan
+  only) or "30–60 min per section"; times now match the README (one 199-photo room ~12 min, registration
+  3–4 h per 1,000 images, RTX 5090). Stage counts are labelled: "N of 11 stages done (8 in sections + 3
+  building-wide)" in the header, "N of 8 section stages" on a section row.
+- `examples/demo` has a `DEMO` file: the GUI shows one "Example project: the videos are intentionally absent" banner
+  instead of a "video not found" notice per section and a missing-program block.
+- README requirements: COLMAP is built from source on Linux; what works without an NVIDIA GPU (Brush uses wgpu,
+  LichtFeld needs CUDA, CPU-only COLMAP untested, `extract_args` for `--FeatureExtraction.use_gpu 0`); "tested on
+  Python 3.10–3.13". QUICKSTART: Linux/macOS path and venv equivalents, no-GPU note. CAPTURE: one clip vs several
+  for a small home, phone video (HEVC, rotation, variable frame rate, stabilization, HDR; untested items marked).
 
 ### Docs and messages (12-20)
 - A section put beside the others without a floor plan: qa, merge and the docs no longer point to the GUI's
