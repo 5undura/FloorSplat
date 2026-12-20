@@ -1,21 +1,18 @@
 """F: rerun rules (--rerun, new numbered folder, _prev_), latest training folder, run cancellation."""
-import json
 import sys
 import threading
 import time
-from pathlib import Path
 
 import pytest
 
 from floorsplat import cli
-from floorsplat.colmap import model as cm, runner
-from floorsplat.colmap.runner import ToolResult
+from floorsplat.colmap import runner
 from floorsplat.project import Project
 from floorsplat.stages import base
-from floorsplat.stages.base import Stage, StageContext, StageResult, run_all
+from floorsplat.stages.base import Stage, StageResult, run_all
 from floorsplat.stages import fill, merge
-from test_a_train import BRUSH_HELP, setup
-from a_fixtures import FakeRunner, arg, write_brush_ply
+from a_fixtures import done_until_train as _done_until_train, fake_brush as _fake_brush, train_setup as setup, \
+    write_brush_ply
 
 
 # ---------------- latest training folder ----------------
@@ -46,26 +43,6 @@ def test_fill_merge_use_latest(tmp_path):
 
 
 # ---------------- --rerun train (real Train stage, fake Brush) ----------------
-def _done_until_train(ctx):
-    ps = ctx.paths
-    cm.write_model(cm.read_model(ps.data_clean / "sparse" / "0"), ps.data / "sparse" / "0")
-    ps.diagnose.write_text(json.dumps({"version": 1, "excluded": []}), encoding="utf-8")
-
-
-def _fake_brush(monkeypatch, steps):
-    def brush(cmd):
-        if "--help" in cmd:
-            return ToolResult(0, [BRUSH_HELP])
-        out = Path(arg(cmd, "--export-path"))
-        steps.append(out.name)
-        write_brush_ply(out / "export_5000.ply", 10 + len(steps), opacity_logit=2.0)
-        return 0
-    fake = FakeRunner()
-    fake.key = lambda cmd: "brush"
-    fake.handlers = {"brush": brush}
-    monkeypatch.setattr(runner, "run", fake)
-
-
 def test_rerun_train_new_folder(tmp_path, monkeypatch):
     p, ctx, _ = setup(tmp_path)
     _done_until_train(ctx)
