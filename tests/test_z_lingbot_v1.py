@@ -183,7 +183,7 @@ def test_v1_failures(tmp_path, monkeypatch):
     monkeypatch.setenv("FAKE_LB1_MODE", "fail")
     r = Poses().run(ctx)
     assert not r.ok and "LingBot failed" in r.message and "out of memory" in r.message
-    assert "not tried" not in r.message
+    assert "not tried" not in r.message and v1.LOW_MEMORY_ARGS in r.message
     monkeypatch.setenv("FAKE_LB1_MODE", "noscene")                         # exit 0 but nothing saved
     r = Poses().run(ctx)
     assert not r.ok and "no LingBot-Map 1.0 predictions" in r.message
@@ -305,11 +305,22 @@ def test_check_v1_probe(tmp_path, monkeypatch):
     assert c["ok"] and c["version"] == 1 and "Apache-2.0" in c["license"] and "LingBot-Map 1.0" in c["summary"]
     assert "2.0 unavailable" in c["fallback"] and c["flashinfer"] == "sdpa" and "config" not in c["paths"]
     assert "import lingbot_map" in seen["code"] and "import viser" in seen["code"]
-    assert any("--num_scale_frames" in w for w in c["warnings"])
+    assert any("--num_scale_frames" in w and "--kv_cache_sliding_window" in w and "too small" in w
+               for w in c["warnings"])
+    for gb, n in ((12.0, 1), (16.0, 1), (31.8, 0)):        # measured 2026-12-21: 18 GB default, 11 GB reduced
+        seen["out"]["gpu_mem_gb"] = gb
+        w = lb.check(t)["warnings"]
+        assert sum("--kv_cache_sliding_window" in x for x in w) == n and not any("too small" in x for x in w)
     seen["out"] = {"torch": "2.8.0", "cuda": True, "lingbot_map_error": "ModuleNotFoundError", "viser_error": "x"}
     c = lb.check(t)
     assert not c["ok"] and any("lingbot_map does not import" in p for p in c["problems"])
     assert any("[vis]" in p for p in c["problems"])
+    # real install 2026-12-21: pip install -e ".[vis]" leaves torchvision out and batch_demo.py then dies on import
+    assert "import torchvision" in seen["code"] and not any("torchvision" in p for p in c["problems"])
+    seen["out"] = {"torch": "2.8.0", "cuda": True, "lingbot_map": True, "viser": "1.0",
+                   "torchvision_error": "ModuleNotFoundError"}
+    c = lb.check(t)
+    assert not c["ok"] and len(c["problems"]) == 1 and "torchvision" in c["problems"][0]
     # neither installed but both configured: both lists of problems, labelled
     c = lb.check(Tools(lingbot_python="/nope", lingbot1_python="/nope1"), run_probe=False)
     assert not c["ok"] and any(p.startswith("2.0:") for p in c["problems"]) and any(
@@ -329,6 +340,16 @@ def test_cli_check_shows_version_and_license(tmp_path, monkeypatch, capsys):
     assert "Apache-2.0" in o and "commercial use allowed" in o
 
 
+def test_env_allocator_on_windows(monkeypatch):
+    """Windows: the async CUDA allocator, unless the user chose one (the default one spilled to system RAM)."""
+    k, res = "PYTORCH_CUDA_ALLOC_CONF", {}
+    for osname in ("nt", "posix"):
+        with monkeypatch.context() as m:               # os.name is global: restored before anything else runs
+            m.setattr(v1.os, "name", osname)
+            res[osname] = [v1.env_with(e).get(k) for e in ({}, {k: "x:1"}, {"PYTORCH_ALLOC_CONF": "x:1"})]
+    assert res == {"nt": ["backend:cudaMallocAsync", "x:1", None], "posix": [None, "x:1", None]}
+
+
 def test_config_and_trust_fields():
     b = {"sections": [{"name": "s1", "video": "v.mp4"}]}
     assert parse(b).tools.lingbot_version == "auto" and parse(b).tools.lingbot1_python is None
@@ -344,5 +365,6 @@ def test_config_and_trust_fields():
 def test_docs_v1():
     docs = Path(__file__).resolve().parents[1] / "docs"
     t = (docs / "LINGBOT_V1.md").read_text(encoding="utf-8")
-    for s in ("huggingface.co/robbyant/lingbot-map", "apache-2.0", "batch_demo.py", "--save_predictions", "unverified"):
+    for s in ("huggingface.co/robbyant/lingbot-map", "apache-2.0", "batch_demo.py", "--save_predictions",
+              "## Measured on a GPU PC", "## Still to verify on a GPU PC", "torchvision", "cudaMallocAsync"):
         assert s.lower() in t.lower(), s

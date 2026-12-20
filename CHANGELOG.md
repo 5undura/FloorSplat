@@ -19,8 +19,15 @@ listed under "Upgrading" in that release.
   retried with 1.0: the message says 1.0 is installed and how to select it.
 - The pose fingerprint includes the version, so switching between 1.0 and 2.0 makes register run again. 2.0
   fingerprints are unchanged.
-- The 1.0 path is tested with a fake `batch_demo.py` only; a real GPU run is still to be done. See
-  `docs/LINGBOT_V1.md` for sources, licences and what to verify.
+- The 1.0 path was run for real on one section (236 frames, RTX 5090, Windows, 2026-12-21): poses in 46 s, 216 of 236
+  images registered, and the result agrees with a COLMAP-only registration (median 0.31°, 0.06% of the path's extent).
+  Not tried on 8 GB or 12 GB cards, on long sections or on Linux; the automated tests use a fake `batch_demo.py`. See
+  `docs/LINGBOT_V1.md` for sources, licences, measurements and what is left to verify.
+- On Windows 1.0 runs with PyTorch's `cudaMallocAsync` allocator unless you set one: with the default allocator the
+  same run filled a 32 GB card and took 229.5 s instead of 46 s. The poses are identical.
+- `floorsplat check` reports a missing torchvision (1.0 needs it but does not install it) and, for GPUs under 20 GB,
+  the `register.lingbot_args` that lower 1.0's memory use from about 18 GB to 11 GB. An out-of-memory failure names them
+  too.
 
 ## [0.2.1] - 2026-12-20
 

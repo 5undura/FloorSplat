@@ -266,7 +266,9 @@ class Poses(Stage):
         if res.cancelled:
             return StageResult(False, "cancelled")
         if not res.ok:
-            return StageResult(False, failure_message(res, rc, ctx.section.name, len(frames)))
+            oom = any("out of memory" in x.lower() for x in res.tail[-20:]) and not rc.lingbot_args
+            also = f". Or use less GPU memory with register.lingbot_args: {lb1.LOW_MEMORY_ARGS}" if oom else ""
+            return StageResult(False, failure_message(res, rc, ctx.section.name, len(frames), also))
         try:
             lb1.convert(out, p.frames, depth=bool(rc.lingbot_depth))
         except lb1.ConvertError as e:
