@@ -1,0 +1,28 @@
+cff-version: 1.2.0
+message: "If you use FloorSplat in your research, please cite it as below."
+title: "FloorSplat: indoor walkthrough videos to one building-wide 3D Gaussian Splatting model"
+type: software
+authors:
+  - alias: 5undura
+    affiliation: "Dept. of Art & Technology, Chung-Ang University"
+  - alias: sungjae127
+    affiliation: "Dept. of Art & Technology, Chung-Ang University"
+  - alias: wwoo7
+    affiliation: "Dept. of Art & Technology, Chung-Ang University"
+version: 0.2.1
+date-released: 2026-12-20
+license: Apache-2.0
+repository-code: "https://github.com/5undura/FloorSplat"
+url: "https://github.com/5undura/FloorSplat"
+abstract: >-
+  FloorSplat turns indoor walkthrough videos or photos, one clip per corridor or room, into one
+  building-wide 3D Gaussian Splatting model. It registers each clip with COLMAP, places the sections
+  in one coordinate frame, joins them at the doorways with a joint bundle adjustment and trains every
+  image in building coordinates at once.
+keywords:
+  - 3D Gaussian Splatting
+  - indoor reconstruction
+  - structure from motion
+  - COLMAP
+  - multi-section registration
+  - VR

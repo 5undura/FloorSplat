@@ -6,6 +6,10 @@ listed under "Upgrading" in that release.
 
 ## [Unreleased]
 
+### Docs
+- `CITATION.cff` (GitHub's "Cite this repository") and a Citation section with BibTeX in the README.
+- README: Quick start moved up under the screenshot; the alpha status details moved to their own Status section.
+
 ### Added: LingBot-Map 1.0 fallback for fast registration
 - With `register.mode: external`, the poses stage uses LingBot-Map 2.0 when it is installed and otherwise
   LingBot-Map 1.0, whose code and weights are Apache-2.0, so commercial users get learned poses too.

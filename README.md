@@ -20,20 +20,36 @@
 
 Walk through a building with a phone or a gimbal camera, one clip per corridor or room. FloorSplat registers each clip,
 places the pieces in one coordinate frame, joins them at the doorways and trains **one 3D Gaussian Splatting PLY of
-the whole floor**. It is designed to need no floor plan, special camera, capture rig or hand placement; on real data
-this has so far been shown only when starting from a rough existing layout.
-It is built for the scenes that usually break photogrammetry: white walls, dark rooms and corridors that all look alike.
-The output is meant for VR (Unity) and web viewers.
+the whole floor**, for VR (Unity) and web viewers. It is built for the scenes that usually break photogrammetry:
+white walls, dark rooms and corridors that all look alike.
 
-> **Status: alpha (0.2.1).** Each stage validated on real data from one building (two separate captures, 5–6 sections,
-> ~7,200 images) on Windows with an RTX 5090; two sections were also run on an RTX 5070. Linux runs the test suite (fake tools) but has not done a
-> full real run. Phone video, photo folders and projects without a floor plan are supported but so far tested only
-> on synthetic data. Expect rough edges and please report them.
+**Alpha (0.2.1)**: validated on one real building so far. See [Status](#status) before relying on it.
 
 <p align="center">
   <img src="docs/img/gui_3_result.png" alt="Local web UI showing the merged building" width="80%">
   <br><sub>The local web UI: import a plan (optional), add clips, run, and inspect the merged building.</sub>
 </p>
+
+## Quick start
+
+See **[docs/QUICKSTART.md](docs/QUICKSTART.md)** (every setting: [docs/SETTINGS.md](docs/SETTINGS.md)). In short:
+
+```
+git clone https://github.com/5undura/FloorSplat.git && cd FloorSplat
+pip install -e ".[all]"                    # Windows: double-click windows\install.bat
+floorsplat get-tools                         # pinned COLMAP + Brush into C:/tools (Linux ~/tools: Brush only)
+floorsplat init D:/scan/my_building --images D:/photos/room   # or --video D:/videos/1.mp4 (repeat per section); finds COLMAP / Brush
+floorsplat check D:/scan/my_building         # tools, videos, GPU
+floorsplat run D:/scan/my_building           # result: joint/building.ply (one section: merged/building.ply), qa.json, report.html
+floorsplat gui D:/scan/my_building --open    # or use the local web UI
+```
+
+Example project files: [examples/first_run](examples/first_run/project.yaml) (a typical project.yaml, commented) and
+[examples/demo](examples/demo) (a drawn floor plan with two sections whose videos are intentionally left out:
+`floorsplat gui examples/demo` opens the editor without any video or GPU and says so in a banner; to build, add your own
+video).
+
+How to film: **[docs/CAPTURE.md](docs/CAPTURE.md)**. When something fails: **[docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)**.
 
 ## Why FloorSplat
 
@@ -77,6 +93,16 @@ Measured on the validation building (details in [docs/TECH_REPORT_EN.md](docs/TE
   whole gain is in the door chunks (+2.43 dB there, −0.18 dB along the path); the start was the hand layout minus
   one correction; and it was run with an experiment script, not the pipeline.
 
+## Status
+
+**Alpha (0.2.1).** Each stage validated on real data from one building (two separate captures, 5–6 sections,
+~7,200 images) on Windows with an RTX 5090; two sections were also run on an RTX 5070. Linux runs the test suite (fake tools) but has not done a
+full real run. Phone video, photo folders and projects without a floor plan are supported but so far tested only
+on synthetic data. Expect rough edges and please report them.
+
+FloorSplat is designed to need no floor plan, special camera, capture rig or hand placement; on real data this has
+so far been shown only when starting from a rough existing layout.
+
 ## Requirements
 
 - Windows 10/11 (validated). Linux is experimental: tests pass, no full real run yet. On Linux COLMAP 4.2.1 has to be
@@ -108,27 +134,6 @@ registration was 3.5–4.7× faster on two corridor sections). If 2.0 is not ins
 users can use 1.0 or plain COLMAP (`register.mode: two_pass`). The 1.0 path is not yet verified on a GPU
 ([docs/LINGBOT_V1.md](docs/LINGBOT_V1.md)).
 
-## Quick start
-
-See **[docs/QUICKSTART.md](docs/QUICKSTART.md)** (every setting: [docs/SETTINGS.md](docs/SETTINGS.md)). In short:
-
-```
-git clone https://github.com/5undura/FloorSplat.git && cd FloorSplat
-pip install -e ".[all]"                    # Windows: double-click windows\install.bat
-floorsplat get-tools                         # pinned COLMAP + Brush into C:/tools (Linux ~/tools: Brush only)
-floorsplat init D:/scan/my_building --images D:/photos/room   # or --video D:/videos/1.mp4 (repeat per section); finds COLMAP / Brush
-floorsplat check D:/scan/my_building         # tools, videos, GPU
-floorsplat run D:/scan/my_building           # result: joint/building.ply (one section: merged/building.ply), qa.json, report.html
-floorsplat gui D:/scan/my_building --open    # or use the local web UI
-```
-
-Example project files: [examples/first_run](examples/first_run/project.yaml) (a typical project.yaml, commented) and
-[examples/demo](examples/demo) (a drawn floor plan with two sections whose videos are intentionally left out:
-`floorsplat gui examples/demo` opens the editor without any video or GPU and says so in a banner; to build, add your own
-video).
-
-How to film: **[docs/CAPTURE.md](docs/CAPTURE.md)**. When something fails: **[docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)**.
-
 ## Limits
 
 - One validated building so far. Glass, mirrors, stairs and multiple floors are untested.
@@ -146,6 +151,22 @@ labels and floor plans. It ships scenes, not a tool for capturing your own build
 `experiments/interiorgs/walk.py` renders overlapping walkthroughs from one of its scenes and scores FloorSplat's
 plan-free placement against the true camera route. The dataset is for non-commercial research only and may not be
 redistributed; download it yourself from Hugging Face after accepting its terms, and cite it if you publish results.
+
+## Citation
+
+If you use FloorSplat in your research, please cite it. GitHub's "Cite this repository" button reads
+[CITATION.cff](CITATION.cff); BibTeX:
+
+```bibtex
+@software{floorsplat,
+  title   = {FloorSplat: indoor walkthrough videos to one building-wide 3D Gaussian Splatting model},
+  author  = {{5undura} and {sungjae127} and {wwoo7}},
+  year    = {2026},
+  version = {0.2.1},
+  url     = {https://github.com/5undura/FloorSplat},
+  license = {Apache-2.0}
+}
+```
 
 ## Team
 
