@@ -113,7 +113,7 @@ def test_check_image_link_missing_source_logs(tmp_path, monkeypatch):
 
 # 1 / 13 ---------------- walls: reruns when data_clean's model changed; clear failure when images are gone
 def test_walls_rerun_when_model_changed_and_clear_error_without_images(tmp_path):
-    from test_z_review11 import no_floor_project
+    from test_z_planfree_stages import no_floor_project
     from floorsplat.stages import walls as ws
     pr, sp, _ = no_floor_project(tmp_path)
     ctx = StageContext(pr, pr.cfg.sections[0], sp, lambda m: None)
