@@ -54,6 +54,7 @@ MAX_WP = 40
 SWAY_DEG = 25.0             # look left and right while walking
 SWAY_PERIOD = 4.0           # m of walking per sway cycle
 PITCH_DEG = -5.0
+COVER_REACH = 0.5          # occupancy free space counts only within this of a splat (m)
 MAX_DIST = 15.0             # splats farther than this are not rendered (m)
 
 
@@ -122,6 +123,21 @@ def occupancy_free(scene: Path, shape: tuple[int, int], o: np.ndarray, cell: flo
     free = np.zeros((H, W), bool)
     free[np.ix_(rok, cok)] = im[np.ix_(row[rok], col[cok])] > 200
     return free
+
+
+def splat_cover(xyz: np.ndarray, opacity: np.ndarray, shape: tuple[int, int], o: np.ndarray, cell: float = CELL,
+                reach: float = COVER_REACH) -> np.ndarray:
+    """(H, W) bool: cells with a splat (opacity > 0.1) within reach (m) horizontally. Some InteriorGS scenes have
+    free space in occupancy.png that the splats do not cover (0002_839955: 25% of it, a large empty band around the
+    furnished room), and frames rendered there are blank background."""
+    H, W = shape
+    ij = np.floor((xyz[opacity > 0.1, :2] - o) / cell).astype(int)
+    ok = (ij[:, 0] >= 0) & (ij[:, 0] < W) & (ij[:, 1] >= 0) & (ij[:, 1] < H)
+    hit = np.zeros((H, W), np.uint8)
+    hit[ij[ok, 1], ij[ok, 0]] = 1
+    r = int(round(reach / cell))
+    k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
+    return cv2.dilate(hit, k) > 0
 
 
 def walkable(clear: np.ndarray, need: float = CLEAR) -> np.ndarray:
@@ -252,12 +268,15 @@ def cmd_plan(a) -> int:
     xyz = ply.xyz
     floor = floor_height(xyz[:, 2]) if a.floor is None else a.floor
     clear, o = free_map(xyz, ply.opacity(), floor)
-    free_src, how = "splats", getattr(a, "free", "auto")
+    free_src, how, uncovered = "splats", getattr(a, "free", "auto"), 0.0
     if how != "splats":
         occ = occupancy_free(Path(a.scene), clear.shape, o)
         if occ is None and how == "occupancy":
             raise FileNotFoundError(f"--free occupancy: no occupancy.json / occupancy.png next to {ply_path}")
         if occ is not None:
+            cov = splat_cover(xyz, ply.opacity(), clear.shape, o)
+            uncovered = float((occ & ~cov).sum() * CELL * CELL)
+            occ &= cov
             clear = cv2.distanceTransform(occ.astype(np.uint8), cv2.DIST_L2, 5) * CELL
             free_src = "occupancy"
     mask = walkable(clear)
@@ -278,7 +297,8 @@ def cmd_plan(a) -> int:
     out.mkdir(parents=True, exist_ok=True)
     walk = {"version": 1, "scene": str(ply_path), "splats": ply.n, "floor_z": floor, "cam_height": a.cam_height,
             "step": a.step, "overlap": a.overlap, "route_m": float(a.step * (len(frames) - 1)),
-            "waypoints": len(wps), "free_source": free_src, "walkable_m2": float(mask.sum() * CELL * CELL),
+            "waypoints": len(wps), "free_source": free_src, "free_without_splats_m2": round(uncovered, 2),
+            "walkable_m2": float(mask.sum() * CELL * CELL),
             "sections": secs, "frames": frames}
     (out / "walk.json").write_text(json.dumps(walk, indent=1), encoding="utf-8")
     draw_route(clear, mask, o, frames, secs, out / "route.png")

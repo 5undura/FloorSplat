@@ -97,13 +97,13 @@ def test_plan_walks_both_rooms_in_overlapping_captures(tmp_path):
     assert (out / "route.png").exists()
 
 
-def _occupancy(scene: Path, x1: float):
-    """InteriorGS-style occupancy.png/json: free (255) only for 0.2 < x < x1, 0.2 < y < 4.8; columns run along -x."""
+def _occupancy(scene: Path, x1: float, y1: float = 4.8, H: int = 120):
+    """InteriorGS-style occupancy.png/json: free (255) only for 0.2 < x < x1, 0.2 < y < y1; columns run along -x."""
     import cv2
-    lo, s, W, H = (-0.5, -0.5), 0.05, 240, 120
+    lo, s, W = (-0.5, -0.5), 0.05, 240
     x = lo[0] + (W - 1 - np.arange(W) + 0.5) * s
     y = lo[1] + (np.arange(H) + 0.5) * s
-    im = np.where(((y > 0.2) & (y < 4.8))[:, None] & ((x > 0.2) & (x < x1))[None, :], 255, 0).astype(np.uint8)
+    im = np.where(((y > 0.2) & (y < y1))[:, None] & ((x > 0.2) & (x < x1))[None, :], 255, 0).astype(np.uint8)
     cv2.imwrite(str(scene / "occupancy.png"), im)
     (scene / "occupancy.json").write_text(json.dumps({"scale": s, "min": [lo[0], lo[1], 0.1],
                                                       "max": [lo[0] + W * s, lo[1] + H * s, 1.0]}), encoding="utf-8")
@@ -125,6 +125,24 @@ def test_plan_uses_scene_occupancy(tmp_path):
     (tmp_path / "scene" / "occupancy.png").unlink()
     with pytest.raises(FileNotFoundError):
         walk.main(["plan", "--scene", str(tmp_path / "scene"), "--out", str(out), "--free", "occupancy"])
+
+
+def test_plan_keeps_off_occupancy_free_space_without_splats(tmp_path):
+    """Free in occupancy.png but no splats there (InteriorGS 0002_839955: a quarter of its free space): the route stays
+    where the splats are, so no frame renders as blank background."""
+    ply = two_rooms()
+    far = ply.data[:20].copy()                                              # a few stray splats 5 m past the far wall
+    far["x"], far["y"], far["z"] = 3.0, 10.0, 1.0                           # stretch the grid like 0002's outliers
+    ply.data = np.concatenate([ply.data, far])
+    scene, out = tmp_path / "scene", tmp_path / "out"
+    scene.mkdir()
+    sgply.compress(ply, scene / "3dgs_compressed.ply")
+    _occupancy(scene, 5.8, y1=9.0, H=220)                                   # free 4 m past the room's far wall (y = 5)
+    assert walk.main(["plan", "--scene", str(tmp_path / "scene"), "--out", str(out)]) == 0
+    w = json.loads((out / "walk.json").read_text(encoding="utf-8"))
+    C = np.array([f["C"] for f in w["frames"]])
+    assert w["free_source"] == "occupancy" and C[:, 1].max() < 5.5
+    assert w["free_without_splats_m2"] > 5.6 * 3                            # most of the band past the wall
 
 
 def test_render_frames_and_init_project(tmp_path):
