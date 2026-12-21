@@ -99,6 +99,31 @@ def free_map(xyz: np.ndarray, opacity: np.ndarray, floor: float, cell: float = C
     return clear, o
 
 
+def occupancy_free(scene: Path, shape: tuple[int, int], o: np.ndarray, cell: float = CELL) -> np.ndarray | None:
+    """InteriorGS occupancy.png (white = free between occupancy.json lower and upper z) resampled onto the free_map
+    grid -> (H, W) bool, or None without the files. Splat centres alone leave the floor full of holes on these
+    scenes (few large floor splats): 3-9 m2 walkable instead of 58-122 m2 free. Image columns run along -x and rows
+    along +y from occupancy.json "min" (checked on scenes 0001-0003: 0-5% of the opaque splats 0.15-0.95 m above the
+    floor land on free pixels this way, 40-80% with the other three flips)."""
+    scene = Path(scene)
+    d = scene if scene.is_dir() else scene.parent
+    js, png = d / "occupancy.json", d / "occupancy.png"
+    if not (js.is_file() and png.is_file()):
+        return None
+    g = json.loads(js.read_text(encoding="utf-8"))
+    im = cv2.imdecode(np.fromfile(str(png), np.uint8), cv2.IMREAD_GRAYSCALE)
+    lo, s = np.asarray(g["min"][:2], float), float(g["scale"])
+    H, W = shape
+    xc = o[0] + (np.arange(W) + 0.5) * cell
+    yc = o[1] + (np.arange(H) + 0.5) * cell
+    col = im.shape[1] - 1 - np.floor((xc - lo[0]) / s).astype(int)
+    row = np.floor((yc - lo[1]) / s).astype(int)
+    cok, rok = (col >= 0) & (col < im.shape[1]), (row >= 0) & (row < im.shape[0])
+    free = np.zeros((H, W), bool)
+    free[np.ix_(rok, cok)] = im[np.ix_(row[rok], col[cok])] > 200
+    return free
+
+
 def walkable(clear: np.ndarray, need: float = CLEAR) -> np.ndarray:
     w = (clear >= need).astype(np.uint8)
     n, lab, st, _ = cv2.connectedComponentsWithStats(w, connectivity=8)
@@ -227,6 +252,14 @@ def cmd_plan(a) -> int:
     xyz = ply.xyz
     floor = floor_height(xyz[:, 2]) if a.floor is None else a.floor
     clear, o = free_map(xyz, ply.opacity(), floor)
+    free_src, how = "splats", getattr(a, "free", "auto")
+    if how != "splats":
+        occ = occupancy_free(Path(a.scene), clear.shape, o)
+        if occ is None and how == "occupancy":
+            raise FileNotFoundError(f"--free occupancy: no occupancy.json / occupancy.png next to {ply_path}")
+        if occ is not None:
+            clear = cv2.distanceTransform(occ.astype(np.uint8), cv2.DIST_L2, 5) * CELL
+            free_src = "occupancy"
     mask = walkable(clear)
     wps = waypoints(mask, clear)
     cells = route(mask, clear, wps)
@@ -245,7 +278,8 @@ def cmd_plan(a) -> int:
     out.mkdir(parents=True, exist_ok=True)
     walk = {"version": 1, "scene": str(ply_path), "splats": ply.n, "floor_z": floor, "cam_height": a.cam_height,
             "step": a.step, "overlap": a.overlap, "route_m": float(a.step * (len(frames) - 1)),
-            "waypoints": len(wps), "walkable_m2": float(mask.sum() * CELL * CELL), "sections": secs, "frames": frames}
+            "waypoints": len(wps), "free_source": free_src, "walkable_m2": float(mask.sum() * CELL * CELL),
+            "sections": secs, "frames": frames}
     (out / "walk.json").write_text(json.dumps(walk, indent=1), encoding="utf-8")
     draw_route(clear, mask, o, frames, secs, out / "route.png")
     print(f"floor z {floor:.2f}, walkable {walk['walkable_m2']:.0f} m2, {len(wps)} waypoints, route "
@@ -547,6 +581,8 @@ def main(argv=None) -> int:
     p.add_argument("--cam-height", type=float, default=1.4)
     p.add_argument("--floor", type=float, default=None, help="floor z (default: densest low layer of splats)")
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--free", choices=["auto", "occupancy", "splats"], default="auto",
+                   help="free space: the scene's occupancy.png when it has one (auto), or from the splats")
     r = sub.add_parser("render")
     r.add_argument("--out", required=True)
     r.add_argument("--size", default="640x360")

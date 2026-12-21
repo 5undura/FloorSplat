@@ -97,6 +97,36 @@ def test_plan_walks_both_rooms_in_overlapping_captures(tmp_path):
     assert (out / "route.png").exists()
 
 
+def _occupancy(scene: Path, x1: float):
+    """InteriorGS-style occupancy.png/json: free (255) only for 0.2 < x < x1, 0.2 < y < 4.8; columns run along -x."""
+    import cv2
+    lo, s, W, H = (-0.5, -0.5), 0.05, 240, 120
+    x = lo[0] + (W - 1 - np.arange(W) + 0.5) * s
+    y = lo[1] + (np.arange(H) + 0.5) * s
+    im = np.where(((y > 0.2) & (y < 4.8))[:, None] & ((x > 0.2) & (x < x1))[None, :], 255, 0).astype(np.uint8)
+    cv2.imwrite(str(scene / "occupancy.png"), im)
+    (scene / "occupancy.json").write_text(json.dumps({"scale": s, "min": [lo[0], lo[1], 0.1],
+                                                      "max": [lo[0] + W * s, lo[1] + H * s, 1.0]}), encoding="utf-8")
+
+
+def test_plan_uses_scene_occupancy(tmp_path):
+    """Free space from the scene's occupancy map when it has one (InteriorGS floors: too few splat centres)."""
+    out, w = _plan(tmp_path)
+    assert w["free_source"] == "splats"
+    _occupancy(tmp_path / "scene", 5.8)                                    # left room only
+    assert walk.main(["plan", "--scene", str(tmp_path / "scene"), "--out", str(out)]) == 0
+    w = json.loads((out / "walk.json").read_text(encoding="utf-8"))
+    C = np.array([f["C"] for f in w["frames"]])
+    assert w["free_source"] == "occupancy" and C[:, 0].max() < 5.8 and C[:, 0].min() > 0.2
+    assert 10 < w["walkable_m2"] < 5.6 * 4.6                               # the left room, minus the clearance
+    assert walk.main(["plan", "--scene", str(tmp_path / "scene"), "--out", str(out), "--free", "splats"]) == 0
+    w = json.loads((out / "walk.json").read_text(encoding="utf-8"))
+    assert w["free_source"] == "splats" and max(f["C"][0] for f in w["frames"]) > 7   # through the door again
+    (tmp_path / "scene" / "occupancy.png").unlink()
+    with pytest.raises(FileNotFoundError):
+        walk.main(["plan", "--scene", str(tmp_path / "scene"), "--out", str(out), "--free", "occupancy"])
+
+
 def test_render_frames_and_init_project(tmp_path):
     out, w = _plan(tmp_path, sections=2)
     assert walk.main(["render", "--out", str(out), "--size", "64x36", "--every", "40", "--workers", "1"]) == 0
