@@ -136,10 +136,21 @@ sample, 1920×1080, 236 frames, processed at 518×294 with `--keyframe_interval 
   and a ceiling plane found (per-frame scale spread 4.9%, depth/pose scale ratio 1.050, drift along the section 13.6%).
   Turning the option on after register has finished does not rerun register: use `--rerun register`.
 
+- **Long 4K section** (2026-12-21, same PC; experiment 2 of
+  [experiments/results/2026-12_paper.md](../experiments/results/2026-12_paper.md)): one room video, 28,840 frames at
+  59.94 fps, 1,100 frames kept, default `register.lingbot_args`. batch_demo ran with `--keyframe_interval 4`.
+
+  | Frames | Poses stage | Peak GPU memory (whole card) | Before the stage | Raw output | Registered |
+  |---|---|---|---|---|---|
+  | 1,100 | 3.5 min | 20,600 MiB | 1,430 MiB | 3.2 GB | 989 / 1,100 (register 44 min) |
+
+  Memory reached 20.5 GB within 50 s and stayed flat to the last frame, so on this card the cost does not grow with
+  section length past that point. Other runs were using the CPU at the same time; the GPU was idle before the stage.
+
 ## Still to verify on a GPU PC
 
 1. Time and memory on a real 3060 Ti 8 GB and 5070 12 GB (the PC above has neither).
-2. A long section (over 320 frames, where `--keyframe_interval` becomes 2 or more) and a 4K video.
+2. A long section with the low-memory arguments (the 1,100-frame 4K run above used the defaults).
 3. `auto` choosing 2.0 when both versions are installed. On the PC above the 2.0 clone and venv exist but its weights do
    not, and `floorsplat check` chose 1.0 and said why; the case with both is covered by the automated tests only.
 4. Linux, with and without flashinfer.
