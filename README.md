@@ -160,7 +160,7 @@ If you use FloorSplat in your research, please cite it. GitHub's "Cite this repo
 ```bibtex
 @software{floorsplat,
   title   = {FloorSplat: indoor walkthrough videos to one building-wide 3D Gaussian Splatting model},
-  author  = {{5undura} and {sungjae127} and {wwoo7}},
+  author  = {하, 지운 and 박, 성재 and 최, 원우},
   year    = {2026},
   version = {0.2.1},
   url     = {https://github.com/5undura/FloorSplat},

@@ -3,11 +3,17 @@ message: "If you use FloorSplat in your research, please cite it as below."
 title: "FloorSplat: indoor walkthrough videos to one building-wide 3D Gaussian Splatting model"
 type: software
 authors:
-  - alias: 5undura
+  - family-names: 하
+    given-names: 지운
+    alias: 5undura
     affiliation: "Dept. of Art & Technology, Chung-Ang University"
-  - alias: sungjae127
+  - family-names: 박
+    given-names: 성재
+    alias: sungjae127
     affiliation: "Dept. of Art & Technology, Chung-Ang University"
-  - alias: wwoo7
+  - family-names: 최
+    given-names: 원우
+    alias: wwoo7
     affiliation: "Dept. of Art & Technology, Chung-Ang University"
 version: 0.2.1
 date-released: 2026-12-20
