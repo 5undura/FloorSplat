@@ -200,3 +200,109 @@ def test_score_geometry_with_final_ply(tmp_path):
     assert walk.main(["score", "--out", str(out), "--project", str(root), "--ply", str(tmp_path / "final.ply")]) == 0
     g = json.loads((out / "score.json").read_text())["geometry"]
     assert g["f1"] > 0.99 and g["chamfer_l1_m"] < 0.01
+
+
+def _link_model(root: Path) -> None:
+    """link/building/sparse/0 from the fake project: each section's images moved by its layout.json matrix and
+    named <section>__<name>, as the link stage writes them."""
+    lay = json.loads((root / "merged" / "layout.json").read_text())["sections"]
+    images, k = {}, 0
+    for n, e in lay.items():
+        M = np.array(e["matrix_4x4"], float)
+        s = np.cbrt(np.linalg.det(M[:3, :3]))
+        R = M[:3, :3] / s
+        m = cm.read_model(root / "sections" / n / "data" / "sparse" / "0")
+        for im in m.images.values():
+            k += 1
+            Cb = M[:3, :3] @ im.center + M[:3, 3]
+            Rw = im.R @ R.T
+            images[k] = cm.Image(k, plyio.mat_to_quat(Rw[None])[0], -Rw @ Cb, 1, f"{n}__{im.name}")
+    cm.write_model(cm.Model({1: cm.Camera(1, 1, 64, 36, np.array([40.0, 40, 32, 18]))}, images, {}),
+                   root / "link" / "building" / "sparse" / "0")
+
+
+def test_score_link_model_matches_merge_layout(tmp_path):
+    out, w = _plan(tmp_path, sections=2)
+    root = _fake_project(tmp_path, w, scale=1.1, shift_s2=(0.5, 0, 0))
+    assert walk.collect_link(root, w) == {}                              # no link model yet
+    _link_model(root)
+    a = walk.score(walk.collect(root, w), w)
+    b = walk.score(walk.collect_link(root, w), w)
+    assert b["frames_registered"] == a["frames_registered"]
+    assert b["building"] == a["building"]
+    for n in a["sections"]:
+        assert b["sections"][n]["offset_m"] == pytest.approx(a["sections"][n]["offset_m"], abs=1e-3)
+    assert walk.main(["score", "--out", str(out), "--project", str(root), "--stage", "link", "--no-geometry"]) == 0
+    assert json.loads((out / "score_link.json").read_text())["stage"] == "link"
+    assert not (out / "score.json").exists()                              # merge score left alone
+
+
+def test_batch_eval_runs_resumes_and_tabulates(tmp_path):
+    be = import_experiment(_IG, "batch_eval")
+    calls = []
+
+    def fake_score(a):
+        res = {"frames_total": 10, "frames_registered": 9, "reference": "s1",
+               "building": {"scale_error_pct": 1.5, "tilt_deg": 0.2, "median_error_m": 0.03},
+               "sections": {"s1": {"offset_m": 0.0, "yaw_deg": 0.0, "scale_ratio": 1.0},
+                            "s2": {"offset_m": 0.4, "yaw_deg": 2.0, "scale_ratio": 0.97}}}
+        name = "score.json" if a.stage == "merge" else "score_link.json"
+        (Path(a.out) / name).write_text(json.dumps(res))
+        return 0
+
+    class FakeWalk:
+        @staticmethod
+        def cmd_plan(a):
+            calls.append("plan")
+            (Path(a.out) / "walk.json").write_text(json.dumps({"sections": []}))
+            return 0
+
+        @staticmethod
+        def cmd_render(a):
+            calls.append("render")
+            w = json.loads((Path(a.out) / "walk.json").read_text())
+            (Path(a.out) / "walk.json").write_text(json.dumps(w | {"render": {}}))
+            (Path(a.out) / "photos").mkdir()
+            return 0
+
+        @staticmethod
+        def cmd_init(a):
+            calls.append("init")
+            Path(a.project).mkdir()
+            (Path(a.project) / "project.yaml").write_text("sections: []\n")
+            return 0
+
+        cmd_score = staticmethod(fake_score)
+
+    def fake_run(proj, until):
+        calls.append(f"run {until}")
+        (proj / "link").mkdir(exist_ok=True)
+        (proj / "link" / "link.json").write_text(json.dumps({"warnings": ["weak contact"]}))
+        return 0
+
+    args = be.main.__globals__["argparse"].Namespace(
+        until="link", sections=2, overlap=0.3, step=0.15, cam_height=1.4, seed=0, size="64x36", hfov=75.0,
+        workers=1, no_geometry=True)
+    st = be.run_scene(tmp_path / "sceneA", tmp_path / "work", args, walk=FakeWalk, run=fake_run)
+    assert st["ok"] and calls == ["plan", "render", "init", "run link"]
+    calls.clear()
+    st = be.run_scene(tmp_path / "sceneA", tmp_path / "work", args, walk=FakeWalk, run=fake_run)
+    assert calls == ["run link"]                                          # resumed: only floorsplat runs again
+    assert st["steps"]["plan"] == "kept"
+
+    def failing_run(proj, until):
+        return 3
+    st = be.run_scene(tmp_path / "sceneB.ply", tmp_path / "work", args, walk=FakeWalk, run=failing_run)
+    assert not st["ok"] and st["steps"]["floorsplat"] == "failed"
+
+    assert be.main(["table", "--work", str(tmp_path / "work")]) == 0
+    rows = list(__import__("csv").DictReader(open(tmp_path / "work" / "summary.csv", encoding="utf-8")))
+    a_rows = [r for r in rows if r["scene"] == "sceneA"]
+    assert [r["stage"] for r in a_rows] == ["merge", "link"]
+    link_row = a_rows[1]
+    assert link_row["max_offset_m"] == "0.4" and link_row["max_yaw_deg"] == "2.0"
+    assert link_row["max_scale_dev_pct"] == "3.0" and link_row["link_warnings"] == "1"
+    assert a_rows[0]["link_warnings"] == ""
+    b_row = next(r for r in rows if r["scene"] == "sceneB")
+    assert b_row["status"] == "floorsplat" and b_row["stage"] == ""
+    assert "| sceneA | link |" in (tmp_path / "work" / "summary.md").read_text(encoding="utf-8")

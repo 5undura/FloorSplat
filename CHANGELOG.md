@@ -6,6 +6,11 @@ listed under "Upgrading" in that release.
 
 ## [Unreleased]
 
+### Research scripts
+- `experiments/interiorgs/batch_eval.py`: runs `walk.py` plan, render, init, `floorsplat run` and score over several
+  InteriorGS scenes, resumes a stopped batch, and writes `summary.csv` / `summary.md`.
+- `walk.py score --stage link` scores the link stage's building model (`score_link.json`) as well as the merge layout.
+
 ### Docs
 - `CITATION.cff` (GitHub's "Cite this repository") and a Citation section with BibTeX in the README.
 - README: Quick start moved up under the screenshot; the alpha status details moved to their own Status section.

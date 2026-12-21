@@ -14,8 +14,9 @@ dataset in publications. Download it yourself after accepting the terms; do not 
   python walk.py init   --out <O> --project <P>
       floorsplat init <P> with one images: section per capture (no floor plan).
   (floorsplat run <P>)
-  python walk.py score  --out <O> --project <P>
-      camera centers after FloorSplat merge (section model x layout.json matrix) vs. the true route: one similarity for
+  python walk.py score  --out <O> --project <P> [--stage merge|link]
+      camera centers after FloorSplat merge (section model x layout.json matrix; with --stage link, the link
+      stage's building model instead, written to score_link.json) vs. the true route: one similarity for
       the whole building (scale error, tilt, median error). Per capture: lined up by the reference capture (the one with
       the most registered frames), how far off it lands (offset, yaw, scale ratio), and own_fit (its own best fit:
       reconstruction error, not placement). If the project has a final PLY (or --ply): geometry of its opaque splats
@@ -401,6 +402,36 @@ def collect(proj: Path, walk: dict) -> dict[str, tuple[np.ndarray, np.ndarray]]:
     return out
 
 
+def collect_link(proj: Path, walk: dict) -> dict[str, tuple[np.ndarray, np.ndarray]]:
+    """Like collect, but from the link stage's building model (link/building/sparse/0, images named
+    <section>__<section image name>, already in building coordinates)."""
+    from floorsplat.colmap import model as cm
+    from floorsplat.colmap.sfm_link import SEP
+    from floorsplat.project import Project
+    pr = Project(proj)
+    if not (pr.link_model / "images.bin").exists() and not (pr.link_model / "images.txt").exists():
+        return {}
+    m = cm.read_model(pr.link_model)
+    gt = {fr["i"]: np.array(fr["C"]) for fr in walk["frames"]}
+    names = {}
+    acc: dict[str, tuple[list, list]] = {}
+    for im in m.images.values():
+        sec, _, name = im.name.partition(SEP)
+        if not name:
+            continue
+        if sec not in names:
+            fd = pr.section(sec).frames_done
+            if not fd.exists():
+                continue
+            names[sec] = json.loads(fd.read_text(encoding="utf-8"))["names"]
+        k = int(Path(name).stem.split("_")[1])
+        g = int(Path(names[sec][k - 1]).stem)
+        X, Y = acc.setdefault(sec, ([], []))
+        X.append(im.center)
+        Y.append(gt[g])
+    return {n: (np.array(X), np.array(Y)) for n, (X, Y) in acc.items() if len(X) >= 3}
+
+
 def score(pairs: dict, walk: dict) -> dict:
     X = np.concatenate([p[0] for p in pairs.values()])
     Y = np.concatenate([p[1] for p in pairs.values()])
@@ -466,11 +497,14 @@ def geometry(pred: np.ndarray, gt: np.ndarray, route: np.ndarray, thr: float = G
 def cmd_score(a) -> int:
     out = Path(a.out)
     walk = json.loads((out / "walk.json").read_text(encoding="utf-8"))
-    pairs = collect(Path(a.project), walk)
+    stage = getattr(a, "stage", "merge")
+    pairs = (collect_link if stage == "link" else collect)(Path(a.project), walk)
     if not pairs:
-        print("no placed section with a camera model (run floorsplat up to merge first)")
+        print("no link model (run floorsplat up to link first)" if stage == "link" else
+              "no placed section with a camera model (run floorsplat up to merge first)")
         return 1
     res = score(pairs, walk)
+    res["stage"] = stage
     ply_path = Path(a.ply) if a.ply else None
     if ply_path is None and not a.no_geometry:
         from floorsplat.project import Project
@@ -483,7 +517,8 @@ def cmd_score(a) -> int:
         gt = _opaque_xyz(sgply.load(walk["scene"]))
         route = np.concatenate([p[1] for p in pairs.values()])
         res["geometry"] = {"ply": str(ply_path), **geometry(P, gt, route)}
-    (out / "score.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
+    (out / ("score.json" if stage == "merge" else f"score_{stage}.json")).write_text(json.dumps(res, indent=1),
+                                                                                    encoding="utf-8")
     b = res["building"]
     print(f"registered {res['frames_registered']}/{res['frames_total']} frames; building scale error "
           f"{b['scale_error_pct']:+.1f} %, tilt {b['tilt_deg']:.1f} deg, median error {b['median_error_m']:.2f} m")
@@ -526,6 +561,9 @@ def main(argv=None) -> int:
     s.add_argument("--project", required=True)
     s.add_argument("--ply", default=None, help="PLY to score for geometry (default: the project's final PLY)")
     s.add_argument("--no-geometry", action="store_true", help="placement only")
+    s.add_argument("--stage", choices=["merge", "link"], default="merge",
+                   help="placement to score: merge (layout.json, writes score.json) or link (building model, "
+                        "writes score_link.json)")
     a = ap.parse_args(argv)
     return {"plan": cmd_plan, "render": cmd_render, "init": cmd_init, "score": cmd_score}[a.cmd](a)
 
