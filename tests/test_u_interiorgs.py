@@ -145,6 +145,33 @@ def test_plan_keeps_off_occupancy_free_space_without_splats(tmp_path):
     assert w["free_without_splats_m2"] > 5.6 * 3                            # most of the band past the wall
 
 
+def test_plan_stays_inside_the_rooms_of_structure_json(tmp_path):
+    """occupancy.png is free outside the building too (InteriorGS 0002_839955): with room outlines the walk stays inside,
+    and still goes from room to room through the door."""
+    out, _ = _plan(tmp_path)
+    scene = tmp_path / "scene"
+    _occupancy(scene, 5.8)
+    import cv2
+    cv2.imwrite(str(scene / "occupancy.png"), np.full((120, 240), 255, np.uint8))     # everything free, outside included
+    left, right = [[0, 0], [5.9, 0], [5.9, 5], [0, 5]], [[6.1, 0], [11, 0], [11, 5], [6.1, 5]]
+    door = {"type": "DOOR", "thickness": 0.2, "profile": [[6, 2, 2.2], [6, 3, 2.2], [6, 3, 0], [6, 2, 0]]}
+
+    def plan(rooms, holes):
+        (scene / "structure.json").write_text(json.dumps({"rooms": [{"profile": r} for r in rooms], "holes": holes}),
+                                              encoding="utf-8")
+        assert walk.main(["plan", "--scene", str(scene), "--out", str(out)]) == 0
+        w = json.loads((out / "walk.json").read_text(encoding="utf-8"))
+        assert w["free_source"] == "occupancy+rooms"
+        return np.array([f["C"] for f in w["frames"]])
+    C = plan([left, right], [door])
+    assert C[:, 0].min() > 0.2 and C[:, 0].max() < 10.8 and C[:, 1].min() > 0.2 and C[:, 1].max() < 4.8
+    assert C[:, 0].min() < 5 and C[:, 0].max() > 7
+    at = (C[:, 0] > 5.9) & (C[:, 0] < 6.1)
+    assert at.any() and np.all(np.abs(C[at, 1] - 2.5) < 0.4)
+    C = plan([left, right], [{**door, "type": "WINDOW"}])                   # no door: stays in the larger room
+    assert C[:, 0].max() < 5.8
+
+
 def test_render_frames_and_init_project(tmp_path):
     out, w = _plan(tmp_path, sections=2)
     assert walk.main(["render", "--out", str(out), "--size", "64x36", "--every", "40", "--workers", "1"]) == 0
@@ -330,7 +357,7 @@ def test_batch_eval_runs_resumes_and_tabulates(tmp_path):
 
     args = be.main.__globals__["argparse"].Namespace(
         until="link", sections=2, overlap=0.3, step=0.15, cam_height=1.4, seed=0, size="64x36", hfov=75.0,
-        workers=1, no_geometry=True)
+        workers=1, no_geometry=True, clear=0.4, cover=2.0)
     st = be.run_scene(tmp_path / "sceneA", tmp_path / "work", args, walk=FakeWalk, run=fake_run)
     assert st["ok"] and calls == ["plan", "render", "init", "run link"]
     calls.clear()

@@ -140,6 +140,37 @@ def splat_cover(xyz: np.ndarray, opacity: np.ndarray, shape: tuple[int, int], o:
     return cv2.dilate(hit, k) > 0
 
 
+def room_mask(scene: Path, shape: tuple[int, int], o: np.ndarray, cell: float = CELL) -> np.ndarray | None:
+    """(H, W) bool: inside a room outline of InteriorGS structure.json, plus the door openings through the walls, or
+    None without the file. occupancy.png also marks the outside of the building as free; in 0002_839955 the outside is
+    larger than the room, so the walk went around the building and filmed the backs of the walls."""
+    scene = Path(scene)
+    js = (scene if scene.is_dir() else scene.parent) / "structure.json"
+    if not js.is_file():
+        return None
+    g = json.loads(js.read_text(encoding="utf-8"))
+    img = np.zeros(shape, np.uint8)
+
+    def pix(p):
+        return np.round((np.asarray(p, float) - o) / cell - 0.5).astype(np.int32)
+    for r in g.get("rooms", []):
+        if len(r.get("profile", [])) >= 3:
+            cv2.fillPoly(img, [pix(r["profile"])], 1)
+    if not img.any():
+        return None
+    for h in g.get("holes", []):
+        if h.get("type") != "DOOR":
+            continue
+        q = np.asarray(h["profile"], float)[:, :2]
+        a, b = q[0], q[int(np.argmax(np.linalg.norm(q - q[0], axis=1)))]
+        w = float(np.linalg.norm(b - a))
+        if w < cell:
+            continue
+        n = np.array([a[1] - b[1], b[0] - a[0]]) / w * (float(h.get("thickness", 0.2)) + cell)   # through the wall
+        cv2.fillPoly(img, [pix([a - n, b - n, b + n, a + n])], 1)
+    return img > 0
+
+
 def walkable(clear: np.ndarray, need: float = CLEAR) -> np.ndarray:
     w = (clear >= need).astype(np.uint8)
     n, lab, st, _ = cv2.connectedComponentsWithStats(w, connectivity=8)
@@ -274,13 +305,17 @@ def cmd_plan(a) -> int:
         if occ is None and how == "occupancy":
             raise FileNotFoundError(f"--free occupancy: no occupancy.json / occupancy.png next to {ply_path}")
         if occ is not None:
+            rooms = room_mask(Path(a.scene), clear.shape, o)
+            if rooms is not None:
+                occ &= rooms
             cov = splat_cover(xyz, ply.opacity(), clear.shape, o)
             uncovered = float((occ & ~cov).sum() * CELL * CELL)
             occ &= cov
             clear = cv2.distanceTransform(occ.astype(np.uint8), cv2.DIST_L2, 5) * CELL
-            free_src = "occupancy"
-    mask = walkable(clear)
-    wps = waypoints(mask, clear)
+            free_src = "occupancy" if rooms is None else "occupancy+rooms"
+    need, cover = getattr(a, "clear", CLEAR), getattr(a, "cover", COVER)
+    mask = walkable(clear, need)
+    wps = waypoints(mask, clear, cover=cover)
     cells = route(mask, clear, wps)
     xy = resample(cells * CELL + o + CELL / 2, 0.05)
     xy_s = smooth(xy, 15)
@@ -296,7 +331,7 @@ def cmd_plan(a) -> int:
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     walk = {"version": 1, "scene": str(ply_path), "splats": ply.n, "floor_z": floor, "cam_height": a.cam_height,
-            "step": a.step, "overlap": a.overlap, "route_m": float(a.step * (len(frames) - 1)),
+            "step": a.step, "overlap": a.overlap, "clear": need, "cover": cover, "route_m": float(a.step * (len(frames) - 1)),
             "waypoints": len(wps), "free_source": free_src, "free_without_splats_m2": round(uncovered, 2),
             "walkable_m2": float(mask.sum() * CELL * CELL),
             "sections": secs, "frames": frames}
@@ -601,6 +636,8 @@ def main(argv=None) -> int:
     p.add_argument("--cam-height", type=float, default=1.4)
     p.add_argument("--floor", type=float, default=None, help="floor z (default: densest low layer of splats)")
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--clear", type=float, default=CLEAR, help="keep this far from walls and furniture (m)")
+    p.add_argument("--cover", type=float, default=COVER, help="waypoints until all of the floor is this near one (m)")
     p.add_argument("--free", choices=["auto", "occupancy", "splats"], default="auto",
                    help="free space: the scene's occupancy.png when it has one (auto), or from the splats")
     r = sub.add_parser("render")

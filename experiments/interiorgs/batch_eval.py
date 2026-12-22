@@ -63,7 +63,8 @@ def run_scene(scene: Path, work: Path, a, walk=None, run=floorsplat_run) -> dict
     ns = argparse.Namespace
     ok = (step("plan", (out / "walk.json").exists(),
                lambda: walk.cmd_plan(ns(scene=str(scene), out=str(out), sections=a.sections, overlap=a.overlap,
-                                        step=a.step, cam_height=a.cam_height, floor=None, seed=a.seed)))
+                                        step=a.step, cam_height=a.cam_height, floor=None, seed=a.seed,
+                                        clear=a.clear, cover=a.cover)))
           and step("render", (out / "photos").is_dir() and "render" in json.loads(
                        (out / "walk.json").read_text(encoding="utf-8")),
                    lambda: walk.cmd_render(ns(out=str(out), size=a.size, hfov=a.hfov, workers=a.workers, every=1)))
@@ -157,6 +158,8 @@ def main(argv=None) -> int:
     r.add_argument("--sections", type=int, default=3)
     r.add_argument("--overlap", type=float, default=0.3)
     r.add_argument("--step", type=float, default=0.15)
+    r.add_argument("--clear", type=float, default=0.4, help="walk.py plan: distance to walls and furniture (m)")
+    r.add_argument("--cover", type=float, default=2.0, help="walk.py plan: waypoint spacing (m)")
     r.add_argument("--cam-height", type=float, default=1.4)
     r.add_argument("--seed", type=int, default=0)
     r.add_argument("--size", default="640x360")
