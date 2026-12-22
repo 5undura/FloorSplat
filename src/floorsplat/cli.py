@@ -830,6 +830,31 @@ def cmd_get_tools(a) -> int:
     return 0
 
 
+def cmd_export_spz(a) -> int:
+    from . import spz
+    p = Project(a.folder)
+    ply = p.final_ply()
+    if not ply.exists():
+        print(f"error: no result yet ({ply}). Run `floorsplat run {shell_path(a.folder)}` first", file=sys.stderr)
+        return 1
+    out = Path(a.out) if a.out else ply.with_suffix(".spz")
+    if out.suffix.lower() != ".spz":
+        print(f"error: --out must end in .spz ({out})", file=sys.stderr)
+        return 2
+    up = a.up if a.up != "auto" else spz.building_up(p.layout_json)
+    print(f"{ply} -> {out} (up axis {up})", flush=True)
+    r = spz.write(ply, out, up)
+    mb = 1024 * 1024
+    print(f"{r['count']:,} splats, SH degree {r['degree']}: {r['ply_bytes'] / mb:,.1f} MB -> {r['spz_bytes'] / mb:,.1f} MB "
+          f"({r['ply_bytes'] / r['spz_bytes']:.1f}x smaller)")
+    if r["dropped"]:
+        print(f"note: left out {r['dropped']:,} splats with NaN/inf values or more than 2 km from the origin")
+    if r["count"] > spz.OLD_READER_LIMIT:
+        print("note: viewers built on the spz library from before April 2026 refuse files over 10 million splats. "
+              "If yours does, update it or lower joint.max_splats")
+    return 0
+
+
 def cmd_gui(a) -> int:
     try:
         from .gui.server import serve      # fastapi is an optional gui install ([gui])
@@ -953,6 +978,12 @@ def _main(argv=None) -> int:
                    "searched by init)")
     s.add_argument("--only", choices=["colmap", "brush"], help="just this tool")
     s.set_defaults(f=cmd_get_tools)
+    s = sub.add_parser("export-spz", help="write the final PLY as a compressed .spz for web and engine viewers")
+    s.add_argument("folder", help=pf)
+    s.add_argument("--out", metavar="FILE", help="output file (default: building.spz next to the final building.ply)")
+    s.add_argument("--up", choices=["auto", "z", "-y", "y"], default="auto",
+                   help="up axis of the PLY (default auto: from merged/layout.json). Use --up=-y for y-down")
+    s.set_defaults(f=cmd_export_spz)
     s = sub.add_parser("gui", help="local web UI (127.0.0.1)")
     s.add_argument("folder", help=pf)
     s.add_argument("--port", type=port_number, default=8765, help="port, 1-65535 (default 8765)")

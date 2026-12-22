@@ -354,7 +354,7 @@ License files are in `licenses/` and `NOTICE`. Tool versions: [TOOLS_PIN.md](TOO
 
 ### 8-5. Productization
 15. **Simpler install**: download COLMAP and Brush automatically and pin versions. Also pick per-GPU defaults (8 GB / 12 GB / 32 GB) automatically.
-16. **VR export stage**: coordinate conversion for Unity, LOD / zone-split PLYs, compressed formats such as SPZ.
+16. **VR export stage**: coordinate conversion for Unity, LOD / zone-split PLYs. (Compressed SPZ output: done, `floorsplat export-spz`.)
 17. **Show link / joint results in the GUI**: contacts, shared point counts, per-section moves and qa warnings on the floor plan.
 18. **Docs and licensing**: write the user guide in English as well, and warn about licenses when optional tools are turned on.
 

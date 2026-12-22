@@ -6,6 +6,10 @@ listed under "Upgrading" in that release.
 
 ## [Unreleased]
 
+### Added: SPZ export
+- `floorsplat export-spz <project>` writes the final building PLY as a compressed `building.spz` (format version 3,
+  no new dependency). It is rotated from z-up to SPZ's y-up, spherical harmonics included. The PLY is not changed.
+
 ### Research scripts
 - `experiments/interiorgs/batch_eval.py`: runs `walk.py` plan, render, init, `floorsplat run` and score over several
   InteriorGS scenes, resumes a stopped batch, and writes `summary.csv` / `summary.md`.
