@@ -855,6 +855,31 @@ def cmd_export_spz(a) -> int:
     return 0
 
 
+def cmd_export_nav(a) -> int:
+    from . import navmap
+    from .spz import building_up
+    p = Project(a.folder)
+    ply = p.final_ply()
+    if not ply.exists() or not p.layout_json.exists():
+        print(f"error: no result yet ({ply}). Run `floorsplat run {shell_path(a.folder)}` first", file=sys.stderr)
+        return 1
+    cams = navmap.project_cameras(p)
+    if not len(cams) or building_up(p.layout_json) != "z":
+        print("error: the building has no camera model or was not levelled, so the floor cannot be found", file=sys.stderr)
+        return 1
+    print(f"{ply}: reading splats...", flush=True)
+    m = navmap.build(ply, cams, a.cell, a.robot_height)
+    files = navmap.write(m, Path(a.out) if a.out else p.root / "nav", cams)
+    s, (h, w) = m.stats, m.grid.shape
+    print(f"{w} x {h} cells of {m.cell} m; {s['free_m2']} m2 free; floor at z {s['floor_z']} m, "
+          f"camera {s['camera_height']} m above it")
+    for t in navmap.warnings(m):
+        print(f"warning: {t}")
+    for f in files:
+        print(f"  {f}")
+    return 0
+
+
 def cmd_gui(a) -> int:
     try:
         from .gui.server import serve      # fastapi is an optional gui install ([gui])
@@ -984,6 +1009,13 @@ def _main(argv=None) -> int:
     s.add_argument("--up", choices=["auto", "z", "-y", "y"], default="auto",
                    help="up axis of the PLY (default auto: from merged/layout.json). Use --up=-y for y-down")
     s.set_defaults(f=cmd_export_spz)
+    s = sub.add_parser("export-nav", help="write a 2D floor map (free / occupied / unknown) for ROS 2 Nav2")
+    s.add_argument("folder", help=pf)
+    s.add_argument("--out", metavar="FOLDER", help="output folder (default: <project>/nav)")
+    s.add_argument("--cell", type=float, default=0.05, help="cell size in metres (default 0.05)")
+    s.add_argument("--robot-height", type=float, default=1.2, metavar="M",
+                   help="obstacles above this height in metres are ignored (default 1.2)")
+    s.set_defaults(f=cmd_export_nav)
     s = sub.add_parser("gui", help="local web UI (127.0.0.1)")
     s.add_argument("folder", help=pf)
     s.add_argument("--port", type=port_number, default=8765, help="port, 1-65535 (default 8765)")

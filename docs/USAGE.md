@@ -396,6 +396,7 @@ merge 다음에 세 단계가 더 돈다 (구간 2개 이상).
 3. **도면이 없으면** **Adjust position in the building** 이 없음 (도면 위에서 움직이는 기능이라). "only put beside the others"(다른 구간 옆에만 놓임) 로 나온 구간은 `merged\layout.json` 에서 옮김: 그 구간의 `matrix_4x4`(구간 -> 건물, 4×4, z 위; 마지막 열이 x, y, z 이동, 미터. 고친 `matrix_4x4` 가 `input_matrix_4x4` 보다 먼저)를 고치고 `"source": "manual"` 로 바꿔 저장한 뒤 `floorsplat run <프로젝트>` (merge 가 수정을 알아챔; `--rerun merge` 도 됨). 그 구간은 놓은 자리 그대로 둠(이음부 사진 맞춤·link 가 안 움직임)이니 정확히 놓을 것; 대충(1 m 안) 놓고 이음부 사진 맞춤이 다듬게 하려면 그 항목에 `"pin": false` 도 넣음. 나머지 자동 구간은 계속 자동으로 놓이고, 나중에 더한 구간도 거기에 붙거나 옆에 놓임. 그 구간을 나중에 다시 정합하면 merge 가 멈추고 배치를 확인하라고 함 (맞으면 항목을 고치거나 `"model_identity"` 를 지움)
 - 보기: [SuperSplat](https://superspl.at/editor) 에 PLY 끌어다 놓기 (브라우저, 무료). VR 은 Unity 등 3DGS 를 읽는 엔진에서
 - 용량 줄이기: `floorsplat export-spz <프로젝트>` 가 최종 PLY 옆에 `building.spz` 를 만듦. 손실 압축(위치 0.25 mm, 색 8 bit 이하)이고 SPZ 규칙대로 y 가 위. PLY 는 그대로 둠. 2026년 4월 이전 spz 라이브러리로 만든 뷰어는 스플랫 1,000만 개가 넘으면 열지 못함
+- 로봇용 바닥 지도: `floorsplat export-nav <프로젝트>` 가 `nav\nav_map.pgm` + `nav_map.yaml` (ROS 2 Nav2 map_server 용)과 `nav_map_preview.png` 를 만듦. 흰색 = 지나갈 수 있음, 검정 = 0.15 m 부터 `--robot-height` (기본 1.2 m) 사이의 장애물, 회색 = 모름. 바닥이 보였고 걸어간 곳과 이어져야 흰색. 좌표는 building.ply 와 같음. 평평한 한 층만 됨 (계단·경사로 안 됨). 유리와 얇은 다리는 놓칠 수 있으니 로봇의 장애물 센서는 켜 둘 것. "camera path runs through obstacles" 경고는 대개 구간 위치가 틀렸다는 뜻
 
 ## 문제 해결
 

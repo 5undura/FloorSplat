@@ -21,6 +21,10 @@ dataset in publications. Download it yourself after accepting the terms; do not 
       the most registered frames), how far off it lands (offset, yaw, scale ratio), and own_fit (its own best fit:
       reconstruction error, not placement). If the project has a final PLY (or --ply): geometry of its opaque splats
       against the scene's (Chamfer-L1, F1 at 5 cm) after the same building fit. <O>/score.json
+  python walk.py nav    --out <O> --project <P> [--robot-height 1.2]
+      robot floor map of the final PLY (floorsplat export-nav) vs. the scene's occupancy.png, within 2 m of the route:
+      precision and recall of free cells and obstacles, and the same for a map made from the scene's own splats.
+      <O>/score_nav.json, <O>/nav/. Works on projects that are already finished.
 
 Ground truth in walk.json: frames[i] = {"C": camera center (scene coords), "R": rows right, down, forward}
 (COLMAP world-to-camera rotation), camera height above the floor = --cam-height (FloorSplat assumes 1.4 m).
@@ -548,6 +552,7 @@ def score(pairs: dict, walk: dict) -> dict:
     return res
 
 
+NAV_NEAR = 2.0          # floor map cells farther than this (horizontally) from the route are not scored (m)
 GEO_THR = 0.05          # F1 distance (m), as in FloorSplat / MonoSDF evaluations
 GEO_MAX = 200_000       # points per side (random subsample)
 GEO_NEAR = 3.0          # scene splats farther than this (horizontally) from the registered route are not scored (m)
@@ -624,6 +629,81 @@ def cmd_score(a) -> int:
     return 0
 
 
+def nav_score(m, fit: dict, free: np.ndarray, o: np.ndarray, route: np.ndarray, near: float = NAV_NEAR,
+              cell: float = CELL) -> dict:
+    """Robot floor map (floorsplat.navmap.NavMap, building coordinates) vs. the scene's free space (scene grid from o).
+    free_precision: share of the map's free cells that are free; obstacle_precision: share of its occupied cells that
+    are not free. Both only within near m of the route and allowing one cell of slack at edges. free_recall: share of
+    the scene's free cells near the route that the map calls free (unknown counts as missed); obstacle_recall: share
+    of the scene's obstacle edges near the route that the map calls occupied (one cell of slack)."""
+    from scipy.spatial import cKDTree
+    from floorsplat import navmap
+    H, W = free.shape
+    X = np.stack(np.meshgrid(o[0] + (np.arange(W) + 0.5) * cell, o[1] + (np.arange(H) + 0.5) * cell), -1).reshape(-1, 2)
+    R, t, s = np.array(fit["R"], float), np.array(fit["t"], float), fit["s"]
+    z = float(s * m.stats["floor_z"] + t[2])                # scene height of the map's floor (the fit's tilt is < 1 deg)
+    B = (np.c_[X, np.full(len(X), z)] - t) @ R / s          # scene -> building
+    c = np.floor((B[:, 0] - m.origin[0]) / m.cell).astype(int)
+    r = m.grid.shape[0] - 1 - np.floor((B[:, 1] - m.origin[1]) / m.cell).astype(int)
+    ok = (c >= 0) & (c < m.grid.shape[1]) & (r >= 0) & (r < m.grid.shape[0])
+    g = np.full(len(X), navmap.UNKNOWN, np.uint8)
+    g[ok] = m.grid[r[ok], c[ok]]
+    close = (cKDTree(route[:, :2]).query(X, distance_upper_bound=near)[0] <= near).reshape(H, W)
+    mf, mo = (g == navmap.FREE).reshape(H, W), (g == navmap.OCCUPIED).reshape(H, W)
+    k = np.ones((3, 3), np.uint8)
+
+    def grow(x):
+        return cv2.dilate(x.astype(np.uint8), k) > 0
+
+    def share(hit, of):
+        return round(float(hit[of].mean()), 4) if of.any() else None
+    edge = ~free & grow(free)
+    return {"near_m": near, "free_precision": share(grow(free), mf & close), "free_recall": share(mf, free & close),
+            "obstacle_precision": share(grow(~free), mo & close), "obstacle_recall": share(grow(mo), edge & close),
+            "scene_free_m2": round(float((free & close).sum()) * cell ** 2, 1), "map": m.stats}
+
+
+def cmd_nav(a) -> int:
+    """`floorsplat export-nav` on the project, scored against occupancy.png. The same map made from the scene's own
+    splats and true camera path is scored too: that part of the error is the map maker's, the rest the building's."""
+    from floorsplat import navmap
+    from floorsplat.project import Project
+    out = Path(a.out)
+    walk = json.loads((out / "walk.json").read_text(encoding="utf-8"))
+    pr, scene = Project(Path(a.project)), Path(walk["scene"])
+    if not pr.final_ply().exists():
+        print("no final PLY (run floorsplat first)")
+        return 1
+    joint = pr.final_ply() == pr.joint_ply
+    pairs = (joint and collect_link(pr.root, walk)) or collect(pr.root, walk)
+    route = np.array([f["C"] for f in walk["frames"]], float)
+    o = route[:, :2].min(0) - NAV_NEAR - 1.0
+    W, H = np.ceil((route[:, :2].max(0) + NAV_NEAR + 1.0 - o) / CELL).astype(int)
+    free = occupancy_free(scene, (H, W), o)
+    if free is None:
+        print("the scene has no occupancy.png")
+        return 1
+    rooms = room_mask(scene, (H, W), o)
+    if rooms is not None:
+        free &= rooms
+    sp = sgply.load(scene)
+    free &= splat_cover(sp.xyz, sp.opacity(), free.shape, o)
+    js = json.loads((scene.parent / "occupancy.json").read_text(encoding="utf-8"))
+    cams = navmap.project_cameras(pr)
+    m = navmap.build(pr.final_ply(), cams, CELL, a.robot_height)
+    navmap.write(m, out / "nav", cams)
+    same = {"s": 1.0, "R": np.eye(3).tolist(), "t": [0.0, 0.0, 0.0]}
+    ref = navmap.build(sp, route, CELL, a.robot_height)
+    res = {"ply": str(pr.final_ply()), "occupancy_json": {k: v for k, v in js.items() if np.size(v) <= 4},
+           "building": nav_score(m, score(pairs, walk)["fit"], free, o, route),
+           "scene_splats": nav_score(ref, same, free, o, route)}
+    (out / "score_nav.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
+    keys = ("free_precision", "free_recall", "obstacle_precision", "obstacle_recall")
+    for n in ("building", "scene_splats"):
+        print(f"{n:13s}" + "  ".join(f"{k} {res[n][k]}" for k in keys))
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -657,8 +737,12 @@ def main(argv=None) -> int:
     s.add_argument("--stage", choices=["merge", "link"], default="merge",
                    help="placement to score: merge (layout.json, writes score.json) or link (building model, "
                         "writes score_link.json)")
+    n = sub.add_parser("nav", help="make the robot floor map and score it against occupancy.png (score_nav.json)")
+    n.add_argument("--out", required=True)
+    n.add_argument("--project", required=True)
+    n.add_argument("--robot-height", type=float, default=1.2)
     a = ap.parse_args(argv)
-    return {"plan": cmd_plan, "render": cmd_render, "init": cmd_init, "score": cmd_score}[a.cmd](a)
+    return {"plan": cmd_plan, "render": cmd_render, "init": cmd_init, "score": cmd_score, "nav": cmd_nav}[a.cmd](a)
 
 
 if __name__ == "__main__":

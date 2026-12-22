@@ -381,3 +381,44 @@ def test_batch_eval_runs_resumes_and_tabulates(tmp_path):
     b_row = next(r for r in rows if r["scene"] == "sceneB")
     assert b_row["status"] == "floorsplat" and b_row["stage"] == ""
     assert "| sceneA | link |" in (tmp_path / "work" / "summary.md").read_text(encoding="utf-8")
+
+
+def test_nav_map_scored_against_occupancy(tmp_path, monkeypatch, capsys):
+    """The project's building is the scene turned by 30 degrees, moved and 2% too large; with door and both rooms."""
+    from floorsplat import navmap
+    from floorsplat.project import Project
+    scene, out, proj = tmp_path / "scene", tmp_path / "out", tmp_path / "p"
+    scene.mkdir()
+    out.mkdir()
+    proj.mkdir()
+    ply = two_rooms()
+    plyio.write(scene / "scene.ply", ply)
+    _occupancy(scene, 10.8)
+    cv2 = walk.cv2
+    im = cv2.imread(str(scene / "occupancy.png"), cv2.IMREAD_GRAYSCALE)
+    X, Y = np.meshgrid(-0.5 + (im.shape[1] - 0.5 - np.arange(im.shape[1])) * 0.05, -0.5 + (np.arange(im.shape[0]) + 0.5) * 0.05)
+    wall = (np.abs(X - 6) < 0.05) & (np.abs(Y - 2.5) > 0.5)
+    cv2.imwrite(str(scene / "occupancy.png"), np.uint8((X > 0.05) & (X < 10.95) & (Y > 0.05) & (Y < 4.95) & ~wall) * 255)
+    x = np.arange(1.0, 10.0, 0.1)
+    C = np.c_[x, np.full(len(x), 2.5), np.full(len(x), 1.4)]
+    (out / "walk.json").write_text(json.dumps({"scene": str(scene / "scene.ply"), "frames": [
+        {"i": i, "C": c.tolist()} for i, c in enumerate(C)], "sections": [{"name": "s1", "first": 0, "last": len(C) - 1}]}))
+    (proj / "project.yaml").write_text("sections:\n  - {name: s1, video: a.mp4}\n")
+    c, s = np.cos(np.pi / 6), np.sin(np.pi / 6)
+    M = np.eye(4)
+    M[:3, :3] = 1.02 * np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
+    M[:3, 3] = [3, -7, 0.5]
+    plyio.write(Project(proj).building_ply, plyio.transform(ply, M))
+    B = C @ M[:3, :3].T + M[:3, 3]
+    monkeypatch.setattr(walk, "collect", lambda *a: {"s1": (B, C)})
+    monkeypatch.setattr(navmap, "project_cameras", lambda pr: B)
+    assert walk.main(["nav", "--out", str(out), "--project", str(proj)]) == 0
+    r = json.loads((out / "score_nav.json").read_text())
+    for n in ("building", "scene_splats"):
+        for k in ("free_precision", "free_recall", "obstacle_precision", "obstacle_recall"):
+            assert r[n][k] > 0.95, (n, k, r[n])
+    assert (out / "nav" / "nav_map.yaml").exists()
+    # a building placed 1 m off scores clearly worse
+    monkeypatch.setattr(walk, "collect", lambda *a: {"s1": (B + [0, 1.0, 0], C)})
+    walk.main(["nav", "--out", str(out), "--project", str(proj)])
+    assert json.loads((out / "score_nav.json").read_text())["building"]["obstacle_precision"] < 0.5

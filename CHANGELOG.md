@@ -10,7 +10,13 @@ listed under "Upgrading" in that release.
 - `floorsplat export-spz <project>` writes the final building PLY as a compressed `building.spz` (format version 3,
   no new dependency). It is rotated from z-up to SPZ's y-up, spherical harmonics included. The PLY is not changed.
 
+### Added: robot floor map
+- `floorsplat export-nav <project>` writes a 2D occupancy grid of the building for ROS 2 Nav2 (`nav/nav_map.pgm`,
+  `nav_map.yaml`, a preview PNG). Obstacles are found from accumulated optical depth, so semi-transparent walls count.
+  It warns when the camera path runs through obstacles, which points to a misplaced section.
+
 ### Research scripts
+- `experiments/interiorgs/walk.py nav`: scores that map against the scene's `occupancy.png` (`score_nav.json`).
 - `experiments/interiorgs/batch_eval.py`: runs `walk.py` plan, render, init, `floorsplat run` and score over several
   InteriorGS scenes, resumes a stopped batch, and writes `summary.csv` / `summary.md`.
 - `walk.py score --stage link` scores the link stage's building model (`score_link.json`) as well as the merge layout.

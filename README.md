@@ -43,6 +43,7 @@ floorsplat check D:/scan/my_building         # tools, videos, GPU
 floorsplat run D:/scan/my_building           # result: joint/building.ply (one section: merged/building.ply), qa.json, report.html
 floorsplat gui D:/scan/my_building --open    # or use the local web UI
 floorsplat export-spz D:/scan/my_building    # optional: compressed building.spz for web and engine viewers
+floorsplat export-nav D:/scan/my_building    # optional: 2D floor map for robots (ROS 2 Nav2)
 ```
 
 Example project files: [examples/first_run](examples/first_run/project.yaml) (a typical project.yaml, commented) and
