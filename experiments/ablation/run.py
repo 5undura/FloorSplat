@@ -25,7 +25,7 @@ from pathlib import Path
 import numpy as np
 import yaml
 
-from floorsplat.fsutil import rmtree_force
+from floorsplat.fsutil import is_dir_link, rmtree_force
 from floorsplat.project import Project
 from floorsplat.stages import joint as joint_stage
 from floorsplat.stages import qa
@@ -61,7 +61,7 @@ def copy_project(src: Path, dst: Path, drop=()) -> int:
             p = r / d
             if p in skip or d.startswith("joint_prev"):
                 dirs.remove(d)
-            elif p.is_symlink() or getattr(p, "is_junction", lambda: False)():
+            elif is_dir_link(p):
                 links.append((out / d, p.resolve()))
                 dirs.remove(d)
         for f in files:
