@@ -130,6 +130,20 @@ def test_images_confirm_the_right_candidate(building, tmp_path, monkeypatch):
     assert calls[0] == "ends" and set(calls[1:]) == {"near"}
 
 
+def test_room_with_a_size_guess_far_off(building, tmp_path, monkeypatch):
+    """Size guessed 35% too large on top: the second, wider search finds it (the first covers 0.8 to 1.25)."""
+    corridor, room, truth = building
+    F = np.diag([1.35 / 1.06] * 3 + [1.0])
+    big = cm.Model({}, {k: cm.Image(k, im.q, -F[:3, :3] @ im.center, 1, im.name) for k, im in room.images.items()},
+                   {k: cm.Point3D(k, F[:3, :3] @ p.xyz, p.rgb, p.error, p.track) for k, p in room.points.items()})
+    t = truth @ np.linalg.inv(F)
+    b2 = (corridor, big, t)
+    out, _ = run_place(b2, tmp_path, monkeypatch, lambda s: (t, 20) if off(s, t, big) < 1.0 else (None, 0))
+    r = out["room"]
+    assert r["source"] == "auto_layout" and r["layout"]["used"] > 5
+    np.testing.assert_allclose(r["matrix"], out["corr"]["matrix"] @ t, atol=1e-9)
+
+
 def test_unconfirmed_or_contradicting_candidates_are_not_used(building, tmp_path, monkeypatch):
     out, _ = run_place(building, tmp_path, monkeypatch, lambda s: (None, 0))
     assert out["room"]["source"] == "auto_beside" and "no candidate position confirmed" in out["room"]["layout"]["reason"]

@@ -3,7 +3,8 @@
   python experiments/noise_wall/run.py --project <P> --section <S> --out <O> [--arms plain static noise]
         [--rounds 5 --iters 400] [--brush-noise <patched brush>]
 
-Every arm starts from the PLY merge uses now (section_ply) and trains rounds x iters steps with the finetune settings:
+Every arm starts from the trained and cleaned PLY before the fill stage (fill puts photo-coloured discs 1.5 cm behind the
+walls: they would hide the noise and count as coverage of the wall) and trains rounds x iters steps with the finetune settings:
   plain    nothing added
   static   noise splats behind the walls, same colours in every round
   noise    noise splats behind the walls, new colours each round (unmodified Brush: colours are fixed within a round)
@@ -33,7 +34,7 @@ from floorsplat.colmap import model as cm, runner  # noqa: E402
 from floorsplat.project import Project  # noqa: E402
 from floorsplat.stages import finetune as ft  # noqa: E402
 from floorsplat.stages.link import section_data  # noqa: E402
-from floorsplat.stages.snap import fitted_planes, load_planes  # noqa: E402
+from floorsplat.stages.snap import best_ply, chain_flags, fitted_planes, load_planes  # noqa: E402
 from floorsplat.trainers.brush import Brush  # noqa: E402
 from floorsplat.walls import detect, noise, vrview  # noqa: E402
 
@@ -86,7 +87,8 @@ def main(argv=None) -> int:
         ap.error("the patched arm needs --brush-noise")
     pr, out = Project(Path(a.project)), Path(a.out)
     p = dict((s.name, q) for s, q in pr.sections())[a.section]
-    src, data = ft.section_ply(pr, p), section_data(p)
+    run_dir = p.latest_train_run(pr.cfg.train.trainer, pr.cfg.train.preset)
+    src, data = best_ply(run_dir, *chain_flags(pr, p)), section_data(p)
     if not src.exists():
         print(f"no trained PLY for {a.section} ({src})")
         return 1
@@ -106,7 +108,7 @@ def main(argv=None) -> int:
     unit = float(np.cbrt(np.linalg.det(back[:3, :3])))          # model units per metre
     nz = plyio.transform(metric, back)
     preset = Brush().presets()[pr.cfg.train.preset]
-    s0 = ft.start_iter(p.latest_train_run(pr.cfg.train.trainer, pr.cfg.train.preset), preset.iters)
+    s0 = ft.start_iter(run_dir, preset.iters)
     fc, exe = pr.cfg.finetune, pr.cfg.tools.brush
     out.mkdir(parents=True, exist_ok=True)
     f = out / "result.json"

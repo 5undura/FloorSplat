@@ -30,7 +30,9 @@ MAX_VIEW = 8.0              # points farther than this from the camera that saw 
 RAY_STOP = 0.25             # seen empty up to this far before the point (m)
 MAX_RAYS = 150_000
 SCALES = (0.80, 0.85, 0.90, 0.95, 1.0, 1.05, 1.10, 1.15, 1.25)
-SCALE_SIGMA = 0.12          # camera-height scales are usually within this of each other (ratio); 0 = no preference
+SCALE_SIGMA = 0.12          # camera-height scales are usually within this of each other (ratio)
+WIDE_SCALES = (0.70, 0.75, 0.80, 0.85, 0.90, 0.95, 1.0, 1.05, 1.10, 1.15, 1.20, 1.25, 1.30, 1.40)
+WIDE_SIGMA = 0.25           # second search, for a section whose size guess is far off
 YAW_FINE = (-4.0, -2.0, 0.0, 2.0, 4.0)      # around each wall direction (deg)
 CONFLICT = 0.5              # weight of a contradicted cell against a matched wall cell
 WALKED = 4.0                # a camera position counts as this many seen-empty cells
@@ -146,7 +148,7 @@ def _sim(yaw_deg: float, s: float, t, pivot) -> np.ndarray:
     return M
 
 
-def candidates(ref: Cells, sec: Cells, top: int = 5, scales=SCALES) -> list[dict]:
+def candidates(ref: Cells, sec: Cells, top: int = 5, scales=SCALES, sigma: float = SCALE_SIGMA) -> list[dict]:
     """[{"M": 4x4 (section frame -> building), "score", "matched_m", "conflict", "yaw_deg", "scale"}], best first.
     score = matched wall cells - contradicted cells; conflict = contradicted / matched."""
     from scipy import fft
@@ -171,7 +173,7 @@ def candidates(ref: Cells, sec: Cells, top: int = 5, scales=SCALES) -> list[dict
         yaws = list(np.arange(0, 360, 4.0))
     found = []
     for s in scales:
-        prior = math.exp(-0.5 * (math.log(s) / SCALE_SIGMA) ** 2) if SCALE_SIGMA else 1.0
+        prior = math.exp(-0.5 * (math.log(s) / sigma) ** 2)
         for y in yaws:
             A = _sim(y, s, (0, 0), np.zeros(2))[:2, :2]
             put = lambda P: (P - pivot) @ A.T + mid         # noqa: E731,B023

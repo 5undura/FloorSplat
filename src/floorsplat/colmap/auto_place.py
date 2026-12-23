@@ -32,7 +32,7 @@ from .scale_cue import STEP_GUESS, measure_floor_any_unit
 FALLBACK_STEP = STEP_GUESS     # m between consecutive kept frames when no floor is visible (rough)
 GAP = 2.0                # m between unattached sections placed side by side
 WORK = "auto_place"
-LAYOUT_TRY = 5           # candidate positions tried per section
+LAYOUT_TRY = 5           # candidate positions tried per section and search
 LAYOUT_MAX_CHANGE = 1.5  # m: the images must agree with the candidate they started from
 RIVAL = 0.5              # another position confirmed by this share of the best one's images = ambiguous
 MIN_SPREAD_ENDS = 0.25   # m: the overlap between two videos is often only a few metres of walking
@@ -122,14 +122,15 @@ def by_layout(n: str, M0: np.ndarray, src, refs: list, exe: str | None, root: Pa
     -> ({"matrix", "ref", "seam"} or None, record). See layout_place."""
     ref_models = {k: (np.asarray(M, float), cmodel.read_model(s.model_dir), s) for k, M, s in refs}
     m = cmodel.read_model(src.model_dir)
-    cand = layout_place.candidates(layout_place.join([layout_place.cells(rm, M) for M, rm, _ in ref_models.values()]),
-                                   layout_place.cells(m, M0), LAYOUT_TRY)
+    ref_cells = layout_place.join([layout_place.cells(rm, M) for M, rm, _ in ref_models.values()])
+    sec_cells = layout_place.cells(m, M0)
     rec: dict = {"candidates": []}
     near = seam_register.Opts(**{**opts.__dict__, "select": "near", "min_spread": MIN_SPREAD_ENDS,
                                  "max_change": LAYOUT_MAX_CHANGE})
     C = seam_register.cam_table(m)[2]
-    good = []
-    for i, c in enumerate(cand):
+    cand, good = [], []
+
+    def check(i: int, c: dict) -> None:
         M = c["M"] @ M0
         P = C @ M[:3, :3].T + M[:3, 3]
         r = {"matrix_4x4": np.round(M, 6).tolist(), **{k: round(float(c[k]), 3) for k in
@@ -150,6 +151,16 @@ def by_layout(n: str, M0: np.ndarray, src, refs: list, exe: str | None, root: Pa
             if S is not None:
                 good.append((int(a.get("inliers") or 0), i, {"matrix": Mr @ S, "ref": k, "seam": a}))
                 break
+
+    # the usual spread of size guesses first; a size far off (30%) is only searched when that confirms nothing
+    for scales, sigma in ((layout_place.SCALES, layout_place.SCALE_SIGMA), (layout_place.WIDE_SCALES, layout_place.WIDE_SIGMA)):
+        found = [c for c in layout_place.candidates(ref_cells, sec_cells, LAYOUT_TRY, scales, sigma)
+                 if not any(_same_place(c["M"] @ M0, o["M"] @ M0, C) for o in cand)]
+        for c in found:
+            cand.append(c)
+            check(len(cand) - 1, c)
+        if good:
+            break
     log(f"{n}: {len(cand)} candidate positions from the local floor plan, {len(good)} confirmed by images")
     if not good:
         rec["reason"] = "no candidate position confirmed by images" if cand else "no candidate position"

@@ -85,7 +85,8 @@ def test_experiment_runs_all_arms_without_touching_the_project(tmp_path, monkeyp
     cfg = SimpleNamespace(train=SimpleNamespace(preset="default", trainer="brush"), tools=SimpleNamespace(brush="brush"),
                           finetune=SimpleNamespace(lr_mean=1e-6, lr_scale=1e-3))
     monkeypatch.setattr(run, "Project", lambda p: SimpleNamespace(sections=lambda: [(SimpleNamespace(name="a"), paths)], cfg=cfg))
-    monkeypatch.setattr(run.ft, "section_ply", lambda pr, p: src)
+    monkeypatch.setattr(run, "chain_flags", lambda pr, p: ())
+    monkeypatch.setattr(run, "best_ply", lambda d, *a: src)
     monkeypatch.setattr(run, "section_data", lambda p: data)
     monkeypatch.setattr(run, "measure", lambda ply, *a: {"n": ply.n, "all_pct_5": 1.0, "all_pct_9": 2.0})
     seen = []

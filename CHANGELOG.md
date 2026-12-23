@@ -13,7 +13,7 @@ listed under "Upgrading" in that release.
 ### Added: second try for rooms that images could not place (no floor plan)
 - When a section's images match no placed section, merge now builds a small top-view map of it (walls, space seen
   empty, walked path), finds up to 5 positions where it fits the map of the placed sections, and repeats the image
-  alignment from each. Only a position the images confirm is used; if two different ones are confirmed, or none, the
+  alignment from each (then up to 5 more with the size guess up to 40% off). Only a position the images confirm is used; if two different ones are confirmed, or none, the
   section is still put beside the others and flagged. The candidates are in `merged/layout.json`.
   Setting `merge.auto_place_layout` (on). On 60 simulated rooms the true position was among the 5 candidates for
   28 of 30 rooms of different shapes and 24 of 30 identical rooms; not yet run on real sections.
