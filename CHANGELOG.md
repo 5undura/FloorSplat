@@ -18,6 +18,11 @@ listed under "Upgrading" in that release.
   Setting `merge.auto_place_layout` (on). On 60 simulated rooms the true position was among the 5 candidates for
   28 of 30 rooms of different shapes and 24 of 30 identical rooms; not yet run on real sections.
 
+### Added: web page of the building
+- `floorsplat export-web <project>` writes a folder for any static web host: the building in three levels of detail that
+  load near the viewer first, with a walk mode that stops at walls. Uses PlayCanvas SplatTransform (MIT, installed
+  separately with npm).
+
 ### Added: room check before a run
 - `floorsplat run` on a project with a floor plan stops at once when a section has no route, no captured room and no
   placement by hand. Before, merge reported it after every section had been trained.

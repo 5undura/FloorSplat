@@ -915,6 +915,37 @@ def cmd_export_nav(a) -> int:
     return 0
 
 
+def cmd_export_web(a) -> int:
+    import shutil
+
+    from . import navmap, webexport
+    from .spz import building_up
+    p = Project(a.folder)
+    ply = p.final_ply()
+    if not ply.exists() or not p.layout_json.exists():
+        print(f"error: no result yet ({ply}). Run `floorsplat run {shell_path(a.folder)}` first", file=sys.stderr)
+        return 1
+    cams = navmap.project_cameras(p)
+    if not len(cams) or building_up(p.layout_json) != "z":
+        print("error: the building has no camera model or was not levelled, so the start view is unknown", file=sys.stderr)
+        return 1
+    exe = shutil.which(a.tool)
+    if not exe:
+        print(f"error: {a.tool} not found. Install it: {webexport.INSTALL}", file=sys.stderr)
+        return 1
+    out = Path(a.out) if a.out else p.root / "web"
+    print(f"{ply} -> {out}", flush=True)
+    try:
+        r = webexport.write(ply, out, cams, exe, sh=not a.no_sh, gpu=a.gpu, log=lambda m: print(m, flush=True))
+    except webexport.WebExportError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    print(f"done: {r['bytes'] / 1024 ** 2:,.1f} MB (PLY {ply.stat().st_size / 1024 ** 2:,.1f} MB)")
+    print(f"look at it: python -m http.server 8000 --bind 127.0.0.1 -d {shell_path(str(out))}   then open "
+          "http://127.0.0.1:8000 (opening index.html directly does not work)")
+    return 0
+
+
 def cmd_gui(a) -> int:
     try:
         from .gui.server import serve      # fastapi is an optional gui install ([gui])
@@ -1051,6 +1082,13 @@ def _main(argv=None) -> int:
     s.add_argument("--robot-height", type=float, default=1.2, metavar="M",
                    help="obstacles above this height in metres are ignored (default 1.2)")
     s.set_defaults(f=cmd_export_nav)
+    s = sub.add_parser("export-web", help="write a web page of the building that loads detail near the viewer first")
+    s.add_argument("folder", help=pf)
+    s.add_argument("--out", metavar="FOLDER", help="output folder, new or empty (default: <project>/web)")
+    s.add_argument("--no-sh", action="store_true", help="leave out view-dependent colour: smaller, and fast without a GPU")
+    s.add_argument("--gpu", metavar="N", help="GPU number for splat-transform, or cpu (see splat-transform --list-gpus)")
+    s.add_argument("--tool", default="splat-transform", metavar="PROGRAM", help="path of splat-transform if not on PATH")
+    s.set_defaults(f=cmd_export_web)
     s = sub.add_parser("gui", help="local web UI (127.0.0.1)")
     s.add_argument("folder", help=pf)
     s.add_argument("--port", type=port_number, default=8765, help="port, 1-65535 (default 8765)")

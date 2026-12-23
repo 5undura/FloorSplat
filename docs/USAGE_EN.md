@@ -413,6 +413,7 @@ Places to fix appear in plain words in a bar over the plan (and in **Notices**).
 - Viewing: drag the PLY onto [SuperSplat](https://superspl.at/editor) (in the browser, free). For VR, use Unity or another engine that reads 3DGS
 - Smaller file: `floorsplat export-spz <project>` writes `building.spz` next to the final PLY. It is lossy (positions to 0.25 mm, colours and view-dependent colour to 8 bits or fewer) and turned y-up, the SPZ convention. The PLY is not changed. Viewers built on the spz library from before April 2026 refuse more than 10 million splats
 - Robot floor map: `floorsplat export-nav <project>` writes `nav\nav_map.pgm` + `nav_map.yaml` (loads in ROS 2 Nav2's map_server) and `nav_map_preview.png`. White = free, black = obstacle from 0.15 m up to `--robot-height` (default 1.2 m), grey = unknown. Free means the floor was seen and connects to where you walked. Coordinates are those of building.ply. One flat floor only (no stairs or ramps); glass and thin legs can be missed, so keep the robot's own obstacle sensors on. A warning that the camera path runs through obstacles usually means a misplaced section
+- Web page: `floorsplat export-web <project>` writes `web\`, a viewer that loads the building in three levels of detail, near the viewer first, with a walk mode that stops at walls. Upload the folder to any static web host. It needs [SplatTransform](https://github.com/playcanvas/splat-transform) (`npm install -g @playcanvas/splat-transform`, Node.js 22+) and a GPU for the colour data; without one add `--no-sh`
 
 ## Troubleshooting
 

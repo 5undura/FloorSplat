@@ -44,6 +44,7 @@ floorsplat run D:/scan/my_building           # result: joint/building.ply (one s
 floorsplat gui D:/scan/my_building --open    # or use the local web UI
 floorsplat export-spz D:/scan/my_building    # optional: compressed building.spz for web and engine viewers
 floorsplat export-nav D:/scan/my_building    # optional: 2D floor map for robots (ROS 2 Nav2)
+floorsplat export-web D:/scan/my_building    # optional: web page that streams the building (needs SplatTransform)
 ```
 
 Example project files: [examples/first_run](examples/first_run/project.yaml) (a typical project.yaml, commented) and
