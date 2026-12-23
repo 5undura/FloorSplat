@@ -17,14 +17,17 @@ Steps (section outputs are read only; temp work in merged/seam_work/<B>__<A>/):
             the training-coordinate model (PINHOLE in data/). Only dozens of images, so re-extraction is quick.
 3 pairs     A x B (per B image, the 15 nearest A images within horizontal dist + 1 m and ~107 deg heading)
             + A x A, B x B (8 within 2 m and 60 deg)
-4 fix A     Point-less model (init) with A images at A model poses -> point_triangulator (--refine_intrinsics 0,
+4 rigid     A and B each get their own 3D points from their known poses, and all A-B matches vote for one similarity
+            (colmap/rigid_align.py). Accepted with >= RIGID_VOTES points and RIGID_IMAGES images: done, steps 5-7 are
+            skipped. Otherwise (few matches):
+5 fix A     Point-less model (init) with A images at A model poses -> point_triangulator (--refine_intrinsics 0,
             Mapper.ba_refine_* 0) -> image_registrator attaches B images in A coordinates (A poses unchanged).
             point_triangulator adds points incl. attached B, then image_registrator again, up to REG_ROUNDS
             (when B images see little of what A saw: with one round, 7 of 33 in the synthetic test).
-5 adjust    bundle_adjuster (focal, distortion, principal point fixed) -> point_triangulator -> bundle_adjuster
+6 adjust    bundle_adjuster (focal, distortion, principal point fixed) -> point_triangulator -> bundle_adjuster
             (BA_ROUNDS) = seam model J. Single-image poses (PnP) lock onto far points A saw in only a few images
             and are off by 10-20 cm / 2-4 deg (synthetic) -> use poses after adjustment. Recorded as direct for reference.
-6 fit       T_A = (A images in J -> original A model poses), T_B = (B images in J -> original B model poses), fitted
+7 fit       T_A = (A images in J -> original A model poses), T_B = (B images in J -> original B model poses), fitted
             separately, S = T_A T_B^-1 (absorbs small A drift from adjustment). fit_sim3: rotation = mean near the
             medoid of per-image R R'^T (roll is determined even in a straight corridor), then scale and shift by least
             squares with that rotation; drop outliers beyond POS_TOL / ROT_TOL and refit. Used only if B inliers
@@ -54,7 +57,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import database, model as cmodel, runner
+from . import database, model as cmodel, rigid_align, runner
 
 SEAM_DIR = "seam_work"
 VIEW_CELL = 0.25           # selection cell (m) x 8 headings
@@ -70,7 +73,12 @@ MAX_SCALE_RATIO = 1.4      # max scale ratio vs the start placement
 BA_ROUNDS = 2              # bundle_adjuster rounds (point_triangulator re-run in between)
 REG_ROUNDS = 3             # image_registrator rounds (point_triangulator in between, incl. attached B)
 TIMEOUT = 3600             # per COLMAP command (s)
-VERSION = 4   # 4: one DB camera per model camera (12-07)
+VERSION = 5   # 4: one DB camera per model camera (12-07), 5: rigid alignment first (12-23)
+RIGID_VOTES = 30           # 3D points of B that must land on their match in A (rigid alignment)
+RIGID_IMAGES = 6           # images of B with matches on that similarity
+RIGID_SHARE = 0.5          # share of all A-B matches (with 3D points) that must agree. Real flat (BundleFusion apt0): right
+                           # placements 0.69 to 0.99, a mirrored copy of a room 0.32 although 39 points agreed
+RIGID_RIVAL = 0.5          # another place with this share of the votes = look-alike, not used
 
 
 @dataclass
@@ -482,6 +490,20 @@ def align_pair(exe: str | None, a: Source, b: Source, MA: np.ndarray, MB: np.nda
     rec["points_a"] = tri.num_points
     if tri.num_points < MIN_POINTS:
         return fail(f"A seam triangulation: {tri.num_points} points (min {MIN_POINTS})")
+    S, rrec = _rigid(work, db, dirs["b"], mb, nb, ib, b_ids, cidB, dbcam, tri, CB, _scale(MA), opts, colmap)
+    rec["rigid"] = rrec
+    if S is not None:
+        r = {**rec, "how": how, "method": "rigid", "inliers": rrec["images_b"], "registered_b": rrec["images_b"],
+             "inlier_frac": 1.0, "resid_cm": rrec["resid_cm"], "resid_deg": {"median": None, "max": None},
+             "spread_m": rrec["spread_m"], "scale_b_to_a": round(_scale(S), 6),
+             "b_to_a_4x4": [[round(float(v), 9) for v in row] for row in S], "seconds": round(time.time() - t0, 1)}
+        _save(res_f, key, S, r)
+        if not ends:
+            r["vs_start"] = compare(S, np.linalg.inv(MA) @ MB, MA, CB[ib].mean(0))
+        return _judge(S, r, opts)
+    if rrec.get("look_alike"):                                  # the older way would pick one of them without noticing
+        return fail(rrec["reason"])
+    # rigid alignment found too little: the older way, one image at a time
     # attach B -> re-triangulate incl. attached B -> attach more
     # (widens coverage when B images see little of what A saw; poses unchanged)
     cur, reg_dir, nreg = work / "tri", None, -1
@@ -585,6 +607,47 @@ def align_pair(exe: str | None, a: Source, b: Source, MA: np.ndarray, MB: np.nda
     return _judge(S, r, opts)
 
 
+def _rigid(work: Path, db: Path, img_b: Path, mb: cmodel.Model, nb: list[str], ib, b_ids: dict, cidB: list[int],
+           dbcam: dict, tri_a: cmodel.Model, CB: np.ndarray, sA: float, opts: Opts, colmap) -> tuple[np.ndarray | None, dict]:
+    """B as one rigid piece: B's own 3D points from its known poses, then rigid_align. (4x4 B -> A or None, record)."""
+    cams = {}
+    for (tag, c), dc in dbcam.items():
+        if tag == "b":
+            cam = mb.cameras[c]
+            cams[dc] = cmodel.Camera(dc, cam.model, cam.width, cam.height, np.asarray(cam.params, float))
+    by_name = {im.name: im for im in mb.images.values()}
+    ims = {}
+    for j in ib:
+        iid, src = b_ids[nb[j]][0], by_name[nb[j]]
+        ims[iid] = cmodel.Image(iid, np.asarray(src.q, float), np.asarray(src.t, float), dbcam[("b", int(cidB[j]))],
+                                f"b__{flat(nb[j])}")
+    cmodel.write_model(cmodel.Model(cams, ims, {}), work / "init_b")
+    (work / "tri_b").mkdir()
+    r = colmap("point_triangulator", "--database_path", db, "--image_path", img_b, "--input_path", work / "init_b",
+               "--output_path", work / "tri_b", "--clear_points", "1", "--refine_intrinsics", "0",
+               "--Mapper.ba_refine_focal_length", "0", "--Mapper.ba_refine_extra_params", "0")
+    if not (r.ok and (work / "tri_b" / "images.bin").exists()):
+        return None, {"reason": f"point_triangulator failed for B (code {r.code})"}
+    tri_b = cmodel.read_model(work / "tri_b")
+    S, rec = rigid_align.align(rigid_align.correspondences(db, tri_a, tri_b), CB, sA)
+    rec["points_b"] = tri_b.num_points
+    if S is None:
+        return None, rec
+    why = []
+    if rec["votes"] < RIGID_VOTES:
+        why.append(f"{rec['votes']} matched points < {RIGID_VOTES}")
+    if rec["images_b"] < min(opts.min_images, RIGID_IMAGES):
+        why.append(f"{rec['images_b']} images < {min(opts.min_images, RIGID_IMAGES)}")
+    if rec["share"] < RIGID_SHARE:
+        why.append(f"only {rec['share']:.0%} of the matches agree")
+    if rec["rival"] >= RIGID_RIVAL * rec["votes"]:
+        rec["look_alike"] = rec["votes"] >= RIGID_VOTES
+        why.append(f"another place has {rec['rival']} of {rec['votes']} matched points: places look alike")
+    if why:
+        return None, {**rec, "reason": ", ".join(why)}
+    return S, rec
+
+
 def _fit_side(J: cmodel.Model, tag: str, names: list[str], idx: list[int], Rw: np.ndarray, C: np.ndarray,
               pos_tol: float, min_n: int) -> tuple[np.ndarray | None, dict]:
     """Similarity from that section's image poses in J -> original model poses (original = T J)."""
@@ -619,8 +682,9 @@ def _judge(S: np.ndarray, r: dict, opts: Opts) -> tuple[np.ndarray | None, dict]
     r = dict(r)
     vs = r.get("vs_start", {})
     why = []
-    if r["inliers"] < opts.min_images:
-        why.append(f"inlier {r['inliers']} < {opts.min_images}")
+    need = min(opts.min_images, RIGID_IMAGES) if r.get("method") == "rigid" else opts.min_images
+    if r["inliers"] < need:
+        why.append(f"inlier {r['inliers']} < {need}")
     if r["inlier_frac"] < 0.5:
         why.append(f"inlier ratio {r['inlier_frac']} < 0.5")
     if r["resid_cm"]["rms"] > 100 * opts.max_resid:

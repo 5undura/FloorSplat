@@ -38,7 +38,7 @@ WORK = "auto_place"
 LAYOUT_TRY = 5           # candidate positions tried per section and search
 LAYOUT_MAX_CHANGE = 1.5  # m: the images must agree with the candidate they started from
 LAYOUT_MIN_IMAGES = 4    # images enough when they land on the candidate itself (paper_e1 12-23: room3 at 0.08 m had 5 of 6)
-DENSE_MIN_IMAGES = 20    # images that must agree in the dense search (more images = more chances for a chance fit)
+DENSE_MIN_IMAGES = 20    # dense search, image by image alignment: images that must agree (more images = more chance fits)
 RIVAL = 0.5              # another position confirmed by this share of the best one's images = ambiguous
 MIN_SPREAD_ENDS = 0.25   # m: the overlap between two videos is often only a few metres of walking
 

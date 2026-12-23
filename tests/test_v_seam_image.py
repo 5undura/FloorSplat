@@ -204,8 +204,9 @@ def test_align_pair_fake_colmap(tmp_path, monkeypatch):
     assert rec["a_side"]["resid_cm"]["rms"] < 0.1 and rec["resid_cm"]["rms"] < 2
     assert rec["vs_start"]["shift_m"] > 0.05 and abs(rec["vs_start"]["scale_ratio"] - 1 / 1.1) < 0.01
     ops = [c for c, _ in fake.calls]
-    assert ops[:5] == ["feature_extractor", "feature_extractor", "matches_importer", "point_triangulator",
-                       "image_registrator"] and "bundle_adjuster" in ops
+    # A's points, B's own points (rigid alignment; no matches in the fake DB), then the image by image way
+    assert ops[:6] == ["feature_extractor", "feature_extractor", "matches_importer", "point_triangulator",
+                       "point_triangulator", "image_registrator"] and "bundle_adjuster" in ops
     # COLMAP option names: only those register.py already uses (excluding user options passed via extract_args)
     for _, opts in fake.calls:
         for o in opts:
