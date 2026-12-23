@@ -92,3 +92,32 @@ def test_export_command(tmp_path, capsys, monkeypatch):
 
     assert cli.main(["export-spz", str(pr.root), "--out", str(ply)]) == 2       # never over the PLY
     assert plyio.read_header(ply).count == 12
+
+
+def test_export_with_fewer_splats(tmp_path, capsys, monkeypatch):
+    from pathlib import Path
+
+    from floorsplat.colmap import runner
+    pr = project(tmp_path / "p", ["a"])
+    ply = plyio.write(pr.building_ply, wavy(12, 2))
+    cmd = ["export-spz", str(pr.root), "--keep", "50%"]
+    monkeypatch.setattr("shutil.which", lambda t: None)
+    assert cli.main(cmd) == 1 and "npm install" in capsys.readouterr().err
+
+    calls = []
+
+    def tool(args, log_file=None, **kw):
+        calls.append([str(x) for x in args])
+        if len(calls) > 1:
+            plyio.write(Path(args[-1]), wavy(6, 2))
+        return runner.ToolResult(0 if len(calls) > 1 else 1)
+    monkeypatch.setattr("shutil.which", lambda t: t)
+    monkeypatch.setattr(runner, "run", tool)
+    out = pr.merged / "building_50.spz"
+    assert cli.main(cmd) == 1 and "splat-transform failed" in capsys.readouterr().err and not out.exists()
+    assert cli.main(cmd) == 0 and "6 splats" in capsys.readouterr().out
+    assert calls[1][calls[1].index("--decimate-adaptive") + 1] == "50%" and "--ply-logit-opacity" in calls[1]
+    assert struct.unpack("<III", raw(out)[:12].tobytes())[2] == 6
+    assert plyio.read_header(ply).count == 12 and not list(pr.merged.glob(".building*"))
+    with pytest.raises(SystemExit):
+        cli.main(["export-spz", str(pr.root), "--keep", "100"])

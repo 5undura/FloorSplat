@@ -872,13 +872,35 @@ def cmd_export_spz(a) -> int:
     if not ply.exists():
         print(f"error: no result yet ({ply}). Run `floorsplat run {shell_path(a.folder)}` first", file=sys.stderr)
         return 1
-    out = Path(a.out) if a.out else ply.with_suffix(".spz")
+    out = Path(a.out) if a.out else ply.with_name(ply.stem + (f"_{a.keep}" if a.keep else "") + ".spz")
     if out.suffix.lower() != ".spz":
         print(f"error: --out must end in .spz ({out})", file=sys.stderr)
         return 2
     up = a.up if a.up != "auto" else spz.building_up(p.layout_json)
-    print(f"{ply} -> {out} (up axis {up})", flush=True)
-    r = spz.write(ply, out, up)
+    if a.keep is None:
+        print(f"{ply} -> {out} (up axis {up})", flush=True)
+        r = spz.write(ply, out, up)
+    else:
+        import shutil
+        import tempfile
+
+        from .webexport import INSTALL
+        exe = shutil.which(a.tool)
+        if not exe:
+            print(f"error: --keep needs {a.tool}, which was not found. Install it: {INSTALL}", file=sys.stderr)
+            return 1
+        print(f"{ply} -> {out} (up axis {up}): merging splats until {a.keep}% are left (minutes) ...", flush=True)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        log = out.with_suffix(".log")
+        with tempfile.TemporaryDirectory(prefix=f".{out.stem}_", dir=out.parent, ignore_cleanup_errors=True) as d:
+            try:
+                small = spz.thin(ply, Path(d) / "small.ply", a.keep, exe, log)
+            except RuntimeError as e:
+                print(f"error: {e}", file=sys.stderr)
+                return 1
+            r = spz.write(small, out, up)
+        log.unlink(missing_ok=True)
+        r["ply_bytes"] = ply.stat().st_size
     mb = 1024 * 1024
     print(f"{r['count']:,} splats, SH degree {r['degree']}: {r['ply_bytes'] / mb:,.1f} MB -> {r['spz_bytes'] / mb:,.1f} MB "
           f"({r['ply_bytes'] / r['spz_bytes']:.1f}x smaller)")
@@ -953,6 +975,17 @@ def cmd_gui(a) -> int:
         print(f"error: the GUI needs extra packages ({e.name}): pip install \"floorsplat[gui]\"", file=sys.stderr)
         return 2
     return serve(a.folder, port=a.port, open_browser=a.open) or 0
+
+
+def keep_percent(text: str) -> int:
+    """argparse type for --keep: 1-99, "50" or "50%"."""
+    try:
+        v = int(text.rstrip("%"))
+    except ValueError:
+        v = 0
+    if not 1 <= v <= 99:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a percentage from 1 to 99")
+    return v
 
 
 def port_number(text: str) -> int:
@@ -1074,6 +1107,9 @@ def _main(argv=None) -> int:
     s.add_argument("--out", metavar="FILE", help="output file (default: building.spz next to the final building.ply)")
     s.add_argument("--up", choices=["auto", "z", "-y", "y"], default="auto",
                    help="up axis of the PLY (default auto: from merged/layout.json). Use --up=-y for y-down")
+    s.add_argument("--keep", type=keep_percent, metavar="PERCENT",
+                   help="first merge similar splats until this share is left, e.g. 50 (default: keep all). Needs splat-transform")
+    s.add_argument("--tool", default="splat-transform", metavar="PROGRAM", help="path of splat-transform if not on PATH")
     s.set_defaults(f=cmd_export_spz)
     s = sub.add_parser("export-nav", help="write a 2D floor map (free / occupied / unknown) for ROS 2 Nav2")
     s.add_argument("folder", help=pf)

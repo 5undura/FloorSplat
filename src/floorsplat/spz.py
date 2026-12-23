@@ -109,6 +109,17 @@ def write(ply: str | Path, out: str | Path, up: str = "z", chunk_rows: int = 1 <
             "ply_bytes": ply.stat().st_size, "spz_bytes": out.stat().st_size}
 
 
+def thin(ply: Path, out: Path, keep: int, exe: str, log_file: Path | None = None) -> Path:
+    """Merge neighbouring splats until `keep` % are left, with PlayCanvas SplatTransform (the program export-web uses). It
+    needs no images or GPU and puts more of the cut where splats repeat each other (experiments/fewer_splats)."""
+    from .colmap import runner
+    r = runner.run([exe, "--no-tty", "-w", "-g", "cpu", "--ply-logit-opacity", ply, "--filter-nan",
+                    "--decimate-adaptive", f"{keep}%", out], log_file=log_file)
+    if not r.ok or not out.exists():
+        raise RuntimeError("splat-transform failed" + (f" (log: {log_file})" if log_file else ""))
+    return out
+
+
 def building_up(layout_json: Path) -> str:
     """Up axis of the building PLY: z, except a lone section that merge could not level (source "single"), which
     keeps COLMAP's y-down axes."""

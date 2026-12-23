@@ -10,6 +10,10 @@ listed under "Upgrading" in that release.
 - `floorsplat export-spz <project>` writes the final building PLY as a compressed `building.spz` (format version 3,
   no new dependency). It is rotated from z-up to SPZ's y-up, spherical harmonics included. The PLY is not changed.
 
+- `export-spz --keep 50` first merges similar splats until that share is left, with SplatTransform (as export-web, installed
+  separately). On a public room of 1.9 million splats, half of them cost 0.28 dB against photos and halved the file
+  (experiments/fewer_splats). Off by default; not yet run on a building.
+
 ### Added: second try for rooms that images could not place (no floor plan)
 - When a section's images match no placed section, merge now builds a small top-view map of it (walls, space seen
   empty, walked path), finds up to 5 positions where it fits the map of the placed sections, and repeats the image
