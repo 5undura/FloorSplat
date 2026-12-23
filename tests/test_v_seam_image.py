@@ -207,11 +207,11 @@ def test_align_pair_fake_colmap(tmp_path, monkeypatch):
     # A's points, B's own points (rigid alignment; no matches in the fake DB), then the image by image way
     assert ops[:6] == ["feature_extractor", "feature_extractor", "matches_importer", "point_triangulator",
                        "point_triangulator", "image_registrator"] and "bundle_adjuster" in ops
-    # COLMAP option names: only those register.py already uses (excluding user options passed via extract_args)
+    # COLMAP option names: only those register.py or runner already use (excluding user options passed via extract_args)
     for _, opts in fake.calls:
         for o in opts:
             if o != "--X":
-                assert f'"{o}"' in REGISTER_SRC, o
+                assert f'"{o}"' in REGISTER_SRC or o in runner.BA_STOP, o
     pairs = (tmp_path / "w" / "pairs.txt").read_text().split()
     assert all(re.match(r"^[ab]__", n) for n in pairs)
     # section outputs unchanged; same input -> reused (COLMAP not called)

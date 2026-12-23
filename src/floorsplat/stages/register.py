@@ -1824,7 +1824,7 @@ class Register(Stage):
             if not (r.ok and (tri / "images.bin").exists()):
                 raise RuntimeError(f"{CMD_TRIANGULATOR} failed (iteration {k}, code {r.code})")
             r = colmap(CMD_BA, "--input_path", tri, "--output_path", ba, OPT_BA_REFINE_F, "0", OPT_BA_REFINE_EXTRA, "0",
-                       OPT_BA_REFINE_PP, "0", OPT_BA_ITERS, "100", OPT_BA_SPARSE_MAX, "2000", *gpu_b)
+                       OPT_BA_REFINE_PP, "0", OPT_BA_ITERS, "100", OPT_BA_SPARSE_MAX, "2000", *runner.BA_STOP, *gpu_b)
             if not (r.ok and (ba / "images.bin").exists()):
                 raise RuntimeError(f"{CMD_BA} failed (iteration {k}, code {r.code})")
             cur = ba
@@ -2093,7 +2093,7 @@ class Register(Stage):
         ba = work / "ba"
         ba.mkdir()
         r = colmap(CMD_BA, "--input_path", cur, "--output_path", ba, OPT_BA_REFINE_F, "0", OPT_BA_REFINE_EXTRA, "0",
-                   OPT_BA_REFINE_PP, "0", OPT_BA_ITERS, "100", OPT_BA_SPARSE_MAX, "2000", *gpu_b)
+                   OPT_BA_REFINE_PP, "0", OPT_BA_ITERS, "100", OPT_BA_SPARSE_MAX, "2000", *runner.BA_STOP, *gpu_b)
         if not (r.ok and (ba / "images.bin").exists()):
             raise RuntimeError(f"{CMD_BA} failed (code {r.code})")
         ali, ast = revisit.align_back(cmodel.read_model(ba), good_m)

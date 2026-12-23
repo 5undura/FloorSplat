@@ -19,6 +19,10 @@ from typing import Callable
 
 from ..fsutil import rename_retry
 
+# bundle_adjuster on Ceres: stop when an iteration lowers the cost by less than a millionth (the default of Ceres itself).
+# COLMAP's default 0 goes on for dozens of iterations that change nothing (experiments/ba_stop).
+BA_STOP = ["--BundleAdjustmentCeres.function_tolerance", "1e-6"]
+
 
 @dataclass
 class ToolResult:

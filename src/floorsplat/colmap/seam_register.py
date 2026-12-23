@@ -558,7 +558,7 @@ def align_pair(exe: str | None, a: Source, b: Source, MA: np.ndarray, MB: np.nda
         bd.mkdir()
         r = colmap("bundle_adjuster", "--input_path", cur, "--output_path", bd, "--BundleAdjustment.refine_focal_length", "0",
                    "--BundleAdjustment.refine_extra_params", "0", "--BundleAdjustment.refine_principal_point", "0",
-                   "--BundleAdjustmentCeres.max_num_iterations", "100")
+                   "--BundleAdjustmentCeres.max_num_iterations", "100", *runner.BA_STOP)
         if not (r.ok and (bd / "images.bin").exists()):
             if k == 1:
                 return fail(f"bundle_adjuster failed (code {r.code})", cache=False)

@@ -20,6 +20,7 @@ from a_fixtures import FakeRunner, colmap_handlers, ctx_of, make_project
 KNOWN = {
     "BundleAdjustment.backend", "BundleAdjustment.refine_extra_params", "BundleAdjustment.refine_focal_length",
     "BundleAdjustment.refine_principal_point", "BundleAdjustmentCeres.max_num_images_direct_sparse_cpu_solver",
+    "BundleAdjustmentCeres.function_tolerance",
     "BundleAdjustmentCeres.max_num_iterations", "BundleAdjustmentCeres.use_gpu", "FeatureExtraction.max_image_size",
     "FeatureExtraction.use_gpu", "FeatureMatching.use_gpu", "GlobalMapper.random_seed", "ImageReader.camera_model",
     "ImageReader.single_camera", "Mapper.ba_global_frames_ratio", "Mapper.ba_refine_extra_params",

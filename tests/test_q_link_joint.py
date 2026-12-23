@@ -622,6 +622,8 @@ def test_link_caspar_backend_and_fallback(tmp_path, monkeypatch):
         rep = json.loads(pr.link_json.read_text())
         assert np.allclose(np.array(rep["sections"]["room"]["matrix_4x4"]), TRUE_ROOM, atol=1e-5)
         with_caspar = ["--BundleAdjustment.backend" in c and "CASPAR" in c for c in ba_cmds]
+        # Ceres stops once nothing changes any more (runner.BA_STOP)
+        assert all(("--BundleAdjustmentCeres.function_tolerance" in c) is not k for c, k in zip(ba_cmds, with_caspar))
         if fails:
             assert with_caspar == [True, False, False] and rep["ba_backend"] == ["ceres", "ceres"]
             # resumed after the BA (e.g. a crash in the report): the record of what ran is kept

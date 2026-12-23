@@ -678,7 +678,7 @@ def link(sections: list[SectionInput], work: Path, exe: str, opts: LinkOpts,
                 finally:
                     shutil.rmtree(tmp, ignore_errors=True)
             log(f"link: Caspar bundle adjustment not used ({why}); running it on Ceres")
-        col("bundle_adjuster", "--input_path", src, "--output_path", dst, *ba_args)
+        col("bundle_adjuster", "--input_path", src, "--output_path", dst, *ba_args, *runner.BA_STOP)
         used.append("ceres")
         progress.write_text(json.dumps(used), encoding="utf-8")
 
