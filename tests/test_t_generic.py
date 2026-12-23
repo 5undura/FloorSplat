@@ -141,14 +141,14 @@ def test_merge_without_plan_places_sections_from_images(tmp_path, monkeypatch):
 
     def fake(exe, a, b, MA, MB, work, opts, log, ea=(), ma=(), doors=None, b_scale_guess=False):
         calls.append((a.name, b.name, work, opts.select))
-        if opts.select != "ends":
+        if opts.select != "even":
             return None, {"ref": a.name, "applied": False, "reason": "not called for auto placed"}
         return S_true, {"ref": a.name, "applied": True, "registered_b": 20, "inliers": 18, "resid_cm": {"rms": 1.0}}
     monkeypatch.setattr(sr, "align_pair", fake)
     logs = []
     res = mg.Merge().run(StageContext(pr, None, None, logs.append))
     assert res.ok, res.message
-    assert calls == [("a", "b", pr.merged / auto_place.WORK / "b__a", "ends")]
+    assert calls == [("a", "b", pr.merged / auto_place.WORK / "b__a", "even")]
     lay = schemas.read_json(pr.layout_json)["sections"]
     assert lay["a"]["source"].startswith("auto_frame") and lay["b"]["source"].startswith("auto_images")
     Ma, Mb = np.array(lay["a"]["matrix_4x4"]), np.array(lay["b"]["matrix_4x4"])

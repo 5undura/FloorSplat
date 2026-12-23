@@ -94,7 +94,7 @@ def test_nothing_to_match_gives_no_candidate():
 
 
 def run_place(building, tmp_path, monkeypatch, confirm, **kw):
-    """auto_place.place with the "ends" alignment failing; confirm(start 4x4) -> (S or None, inliers) from a candidate."""
+    """auto_place.place with the first image search failing; confirm(start 4x4) -> (S or None, inliers) from a candidate."""
     corridor, room, _ = building
     models = {Path("corr"): corridor, Path("room"): room}
     monkeypatch.setattr(auto_place.cmodel, "read_model", lambda d: models[Path(d)])
@@ -102,7 +102,7 @@ def run_place(building, tmp_path, monkeypatch, confirm, **kw):
 
     def align(exe, a, b, MA, MB, work, opts, *args, **k):
         calls.append(opts.select)
-        if opts.select == "ends":
+        if opts.select == "even":
             return None, {"reason": "too few images"}
         S, n = confirm(np.linalg.inv(MA) @ MB)
         return S, {"inliers": n, "reason": None if S is not None else "no", "resid_cm": {"rms": 1.0}}
@@ -127,7 +127,7 @@ def test_images_confirm_the_right_candidate(building, tmp_path, monkeypatch):
     r = out["room"]
     assert r["source"] == "auto_layout" and r["ref"] == "corr" and r["layout"]["used"] >= 1
     np.testing.assert_allclose(r["matrix"], out["corr"]["matrix"] @ truth, atol=1e-9)
-    assert calls[0] == "ends" and set(calls[1:]) == {"near"}
+    assert calls[0] == "even" and set(calls[1:]) == {"near"}
 
 
 def test_room_with_a_size_guess_far_off(building, tmp_path, monkeypatch):
@@ -161,7 +161,7 @@ def test_unconfirmed_or_contradicting_candidates_are_not_used(building, tmp_path
     out, _ = run_place(building, tmp_path, monkeypatch, lambda s: (s, 20))           # every candidate "confirmed"
     assert out["room"]["source"] == "auto_beside" and "look alike" in out["room"]["layout"]["reason"]
     out, calls = run_place(building, tmp_path, monkeypatch, lambda s: (s, 20), layout=False)
-    assert out["room"]["source"] == "auto_beside" and calls == ["ends"] and "layout" not in out["room"]
+    assert out["room"]["source"] == "auto_beside" and calls == ["even"] and "layout" not in out["room"]
 
 
 def test_scale_and_turn_of_the_shift_matrix():
@@ -184,7 +184,7 @@ def test_more_images_are_tried_before_the_floor_plan(building, tmp_path, monkeyp
             calls.append((opts.select, opts.max_images))
             if b.name == "c2":                               # second corridor section, on top of the first
                 return np.eye(4), {"inliers": 30, "registered_b": 30, "resid_cm": {"rms": 1.0}}
-            S, n = result(a.name) if opts.select == "even" else (None, 0)
+            S, n = result(a.name) if opts.max_images == 150 else (None, 0)
             return S, {"inliers": n, "registered_b": n, "reason": "no", "resid_cm": {"rms": 1.0}}
         monkeypatch.setattr(seam_register, "align_pair", align)
         out = auto_place.place(["corr", "c2", "room"], src, "colmap", tmp_path, seam_register.Opts(max_images=60),
@@ -199,7 +199,7 @@ def test_more_images_are_tried_before_the_floor_plan(building, tmp_path, monkeyp
     r, _, _ = run(lambda ref: (truth, 80) if ref == "corr" else (away, 25), dense=150)      # the other one is weak
     assert r["ref"] == "corr"
     r, calls, _ = run(lambda ref: (truth, 80), dense=0)
-    assert r["source"] == "auto_beside" and all(c[0] == "ends" for c in calls)
+    assert r["source"] == "auto_beside" and all(c == ("even", 60) for c in calls)
 
 
 def test_sample_even():

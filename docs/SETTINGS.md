@@ -317,12 +317,12 @@ Merge (stages/merge.py, seams.py). Defaults changed after the 12-01 real videos 
 | `seam_image_min` | `6` |  | min B images (inliers) for alignment |
 | `seam_image_max_resid` | `0.05` |  | pose residual RMS limit (m). Not used beyond it |
 | `seam_image_max_change` | `3.0` |  | seam position change limit vs. starting layout (m). Beyond it, treated as wrongly attached and not used |
-| `auto_place` | `true` |  | No floor plan (colmap/auto_place.py): place sections from images alone. Each section is levelled and scaled from camera height (register.route_free_camera_height), then attached to an earlier section by matching images near the ends of both videos. Sections that attach to nothing are put beside the others with a warning |
+| `auto_place` | `true` |  | No floor plan (colmap/auto_place.py): place sections from images alone. Each section is levelled and scaled from camera height (register.route_free_camera_height), then attached to an earlier section by matching images all over both videos. Sections that attach to nothing are put beside the others with a warning |
 | `auto_place_layout` | `true` |  | A section whose images match no placed section: guess positions from its local floor plan (walls, seen-empty space, walked path; colmap/layout_place.py) and run the image alignment again from each guess. Images still decide. |
 | `seam_extract_args` | `[]` |  | COLMAP feature / matching options for placing sections only (seam image alignment and auto_place); the sections' own registration keeps register.extract_args / match_args. Empty = those. E.g. LoMa (COLMAP 4.2+, learned, for views that overlap little): ["--FeatureExtraction.type", "LOMA_B"] and ["--FeatureMatching.type", "LOMA_B"] |
 | `seam_match_args` | `[]` |  | set both or neither |
-| `auto_place_dense` | `150` |  | A section that attached to nothing is tried again with this many images per section, evenly over the whole video (a room door is often halfway along a corridor video, where the first try has few images). 0 = off |
-| `auto_place_images` | `60` |  | images sampled per section (a third at each end of the video) |
+| `auto_place_dense` | `150` |  | A section that attached to nothing is tried again with this many images per section, evenly over the whole video (the first try can step over a door in a long corridor video). 0 = off |
+| `auto_place_images` | `60` |  | images sampled per section in the first try (evenly over the video) |
 
 ## `scale`
 

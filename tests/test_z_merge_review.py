@@ -184,7 +184,7 @@ def test_auto_place_attaches_to_a_hand_placed_section(tmp_path, monkeypatch):
     def fake(exe, a, b, MA, MB, work, opts, log, ea=(), ma=(), doors=None, b_scale_guess=False):
         calls.append((a.name, b.name, opts.select))
         return (S_true, {"ref": a.name, "applied": True, "registered_b": 20, "inliers": 18, "resid_cm": {"rms": 1.0}}) \
-            if opts.select == "ends" else (None, {"applied": False, "reason": "x"})
+            if opts.select == "even" else (None, {"applied": False, "reason": "x"})
     monkeypatch.setattr(sr, "align_pair", fake)
     M = np.eye(4); M[:3, 3] = [30.0, 0, 0]
     pr.merged.mkdir(parents=True, exist_ok=True)
@@ -192,7 +192,7 @@ def test_auto_place_attaches_to_a_hand_placed_section(tmp_path, monkeypatch):
     res = _merge(pr)
     assert res.ok, res.message
     lay = schemas.read_json(pr.layout_json)["sections"]
-    assert ("a", "b", "ends") in calls and lay["b"]["source"].startswith("auto_images")
+    assert ("a", "b", "even") in calls and lay["b"]["source"].startswith("auto_images")
     assert np.allclose(lay["b"]["matrix_4x4"], M @ S_true) and np.allclose(lay["a"]["matrix_4x4"], M)
 
 

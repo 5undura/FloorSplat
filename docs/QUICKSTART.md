@@ -88,7 +88,7 @@ LingBot) are filled in too; they are only used if you turn them on.
 
 **You do not need a floor plan.** One section is levelled and scaled on its own: floor at z = 0, size taken from an
 assumed camera height of 1.4 m (set `register: {route_free_camera_height: 1.6}` if you held it higher). With several
-sections, each one is attached to an earlier one by matching photos near the start and end of both captures, so
+sections, each one is attached to an earlier one by matching photos from all over both captures, so
 **let consecutive captures overlap** (start the next video where the last one ended). A section that cannot be
 attached is put beside the others with a warning in `report.html`. To move it: with a floor plan, use **Adjust
 position in the building** in the web UI; without one, edit `merged/layout.json` (change that section's

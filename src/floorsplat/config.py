@@ -725,7 +725,7 @@ class MergeCfg:
     seam_image_max_change: float = 3.0
     # No floor plan (colmap/auto_place.py): place sections from images alone. Each section is levelled and scaled
     # from camera height (register.route_free_camera_height), then attached to an earlier section by matching images
-    # near the ends of both videos. Sections that attach to nothing are put beside the others with a warning
+    # all over both videos. Sections that attach to nothing are put beside the others with a warning
     auto_place: bool = True
     # A section whose images match no placed section: guess positions from its local floor plan (walls, seen-empty space,
     # walked path; colmap/layout_place.py) and run the image alignment again from each guess. Images still decide.
@@ -736,9 +736,9 @@ class MergeCfg:
     seam_extract_args: list[str] = field(default_factory=list)
     seam_match_args: list[str] = field(default_factory=list)   # set both or neither
     # A section that attached to nothing is tried again with this many images per section, evenly over the whole video
-    # (a room door is often halfway along a corridor video, where the first try has few images). 0 = off
+    # (the first try can step over a door in a long corridor video). 0 = off
     auto_place_dense: int = 150
-    auto_place_images: int = 60      # images sampled per section (a third at each end of the video)
+    auto_place_images: int = 60      # images sampled per section in the first try (evenly over the video)
 
 
 @dataclass

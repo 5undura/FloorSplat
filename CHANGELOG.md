@@ -37,6 +37,9 @@ listed under "Upgrading" in that release.
 - link and the seam and loop repairs: bundle adjustment on Ceres stops once an iteration lowers the cost by less than a millionth.
   COLMAP's default never stops for that reason. On a public flat (2,140 images, CPU) it took 103 s instead of 235 s, or 176 s
   instead of 967 s from a bad start, with the same error against the sensor (experiments/ba_stop). Not yet timed on a building.
+- Placement without a floor plan: the first try takes its 60 images evenly from both videos. Before, two thirds came from the ends.
+  On a public flat it placed 11 of 12 sections instead of 7, and refused the 5 that have no right place, as before
+  (experiments/first_search). `merge.auto_place_images` keeps its value; sections are searched again at the next merge.
 - Size without a measured length: the floor is now also found in handheld videos of furnished rooms. When the old search finds
   no floor, or finds a table (12% or more of the points under it), the lowest flat plane is used. On 31 stretches of a public
   flat with sensor depth the size was within 10% in 26, before in 12, and the worst error went from 3.2 to 1.16 times

@@ -47,7 +47,7 @@ train: {trainer: brush, preset: default}     # 고화질: trainer: lichtfeld
 `init --images` 는 사진 폴더(300장 이하)면 `register: {matcher: exhaustive}` 를 알아서 적음. 그보다 많고 순서 없이 찍은 사진이면 직접 `exhaustive` (느림). `video`·`images` 의 상대 경로는 프로젝트 폴더 기준.
 
 **도면 없이 (12-15, `merge.auto_place` 기본 켬)**: 구간마다 수평·바닥 z = 0·카메라 높이(기본 1.4 m, `register.route_free_camera_height`)로 크기를 맞추고,
-둘째 구간부터 앞 구간에 영상 처음·끝 부분 사진을 맞춰 붙임. 그래서 **다음 영상은 앞 영상이 끝난 곳에서 시작해 몇 m 겹치게** 찍으면 됨.
+둘째 구간부터 앞 구간에 영상 전체에서 고르게 뽑은 사진을 맞춰 붙임. 그래서 **다음 영상은 앞 영상이 끝난 곳에서 시작해 몇 m 겹치게** 찍으면 됨.
 못 붙은 구간은 옆에 두고 report 에 경고. 화면의 **Adjust position in the building**(건물 안 위치 손보기)은 도면이 있어야 나오므로, 도면이 없으면 `merged\layout.json` 에서 옮김: 그 구간 항목의 `matrix_4x4`(구간 -> 건물, 4×4, z 위; 마지막 열이 x, y, z 이동, 미터)를 고치고 `"source": "manual"` 로 바꾼 뒤 `floorsplat run <프로젝트>` (merge 가 수정을 알아챔; link 와 뒤 단계는 그 뒤에 다시 돔). 그 자리에 그대로 두니, 대충 놓았으면 `"pin": false` 를 더해 이음부 사진 맞춤이 다듬게 함. 실제 영상으로는 아직 시험 전 (합성 데이터만).
 
 학습기 옵션 덧붙이기 (`train.extra_args`, 이름은 `--help` 로 확인한 것만): 예 `train: {trainer: lichtfeld, extra_args: ["--bg-mode=random"]}` — 같은 이름 기본 옵션(`--bg-mode=modulation`)은 빠지고 이게 씀.

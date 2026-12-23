@@ -9,11 +9,11 @@ got "sections without placement" at merge as soon as there were two sections.
            from the median step between consecutive cameras (FALLBACK_STEP m: a slow walk at the extract defaults),
            which is rough; the report says which one was used.
 2 attach   Sections in project.yaml order. Section k is attached to an already placed section by the seam image
-           alignment of colmap/seam_register.align_pair in "ends" mode: no start placement is trusted, images are
-           sampled with extra weight at both ends of each video (where consecutive captures usually overlap) and
-           every A x B pair is matched. Placed sections are tried newest first. M_k = M_ref @ S.
+           alignment of colmap/seam_register.align_pair in "even" mode: no start placement is trusted, images are
+           sampled evenly over each video and every A x B pair is matched. (Until 12-24 two thirds came from the ends
+           of the videos: 7 of 12 placed on a public flat, against 11 of 12, experiments/first_search.) Placed sections are tried newest first. M_k = M_ref @ S.
 3 dense    A section that attached to nothing: the same with many more images, spread evenly over both videos. Step 2
-           looks at a corridor's middle only every ~50 images, but that is where room doors are. Every placed section
+           looks at a long corridor only every ~20 images, which can miss a door. Every placed section
            is tried; two that put it in different places = not used.
 4 layout   Still nothing: candidate positions from its own local floor plan (colmap/layout_place.py:
            walls, seen-empty space, walked path against everything placed so far), then the image alignment again from
@@ -254,7 +254,7 @@ def place(names: list[str], sources: dict, exe: str | None, root: Path, opts: se
         if str(frames[n][1]["scale_from"]).startswith(("camera step", "none")):
             log(f"warning: {n} size is a guess ({STEP_GUESS} m between frames; photo sets are often far sparser). "
                 "Add a tape-measured distance under scale.known_length for true size")
-    ends = seam_register.Opts(**{**opts.__dict__, "select": "ends", "min_spread": MIN_SPREAD_ENDS})
+    first = seam_register.Opts(**{**opts.__dict__, "select": "even", "min_spread": MIN_SPREAD_ENDS})
     lost: dict[str, list] = {}
 
     def usable_refs():
@@ -273,7 +273,7 @@ def place(names: list[str], sources: dict, exe: str | None, root: Path, opts: se
         tried = []
         for ref, M_ref, src_ref in reversed(usable_refs()):
             S, rec = seam_register.align_pair(exe, src_ref, sources[n], M_ref, M0,
-                                              root / WORK / f"{n}__{ref}", ends, log, extract_args, match_args,
+                                              root / WORK / f"{n}__{ref}", first, log, extract_args, match_args,
                                               b_scale_guess=guessed(frec))
             if S is not None:
                 out[n] = {"matrix": M_ref @ S, "source": "auto_images", "ref": ref, "frame": frec,
