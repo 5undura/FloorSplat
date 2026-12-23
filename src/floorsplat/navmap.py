@@ -65,24 +65,45 @@ def _blocks(ply, rows: int = 1 << 18):
             yield d
 
 
-def floor_height(ply, cams: np.ndarray, near: float = 1.5) -> float:
-    """Height with the most horizontal surface 0.5-2.5 m below the camera, close to the walked path."""
-    from scipy.spatial import cKDTree
-    tree, top = cKDTree(cams[:, :2]), float(np.median(cams[:, 2]))
-    edges = np.arange(top - 2.5, top - 0.5 + 1e-9, 0.02)
-    hist = np.zeros(len(edges) - 1)
+def floor_height(ply, cams: np.ndarray) -> float:
+    """Height of the floor the camera was carried over: looking down on the walked path, the level where horizontal
+    surfaces stop half of the light, middle value over the path. The level with the most splats, used before, can be a
+    hidden layer under the floor (InteriorGS 12-23: 13-15 cm low in two of three scenes, so the floor became an obstacle).
+    A path cell with no such surface does not count; when under a fifth have one, the level with the most is used."""
+    top, dz, cell = float(np.median(cams[:, 2])), 0.02, 0.1
+    n = int(round(2.0 / dz))                                  # 0.5 to 2.5 m below the camera, highest level first
+    lo = np.floor(cams[:, :2].min(0) / cell) - 1
+    size = (np.floor(cams[:, :2].max(0) / cell) - lo + 2).astype(int)
+    index = np.full(size, -1)
+    c = np.unique((np.floor(cams[:, :2] / cell) - lo).astype(int), axis=0)
+    index[c[:, 0], c[:, 1]] = np.arange(len(c))
+    vol = np.zeros((len(c), n))
     for d in _blocks(ply):
-        P, _, _, nz, w = _splats(d)
-        m = (P[:, 2] > edges[0]) & (P[:, 2] < edges[-1]) & (nz > 0.8)
-        m[m] = np.isfinite(tree.query(P[m, :2], distance_upper_bound=near)[0])
-        hist += np.histogram(P[m, 2], edges, weights=np.minimum(w[m], 1.0))[0]
-    if not hist.any():
+        P, a, b, nz, w = _splats(d)
+        r = 1.5 * np.sqrt(a ** 2 + b ** 2)[:, :2]
+        m = ((nz > 0.8) & (P[:, 2] > top - 2.5) & (P[:, 2] < top - 0.5) & (w > 1e-7)
+             & (P[:, :2] + r > lo * cell).all(1) & (P[:, :2] - r < (lo + size) * cell).all(1))
+        # height of the splat's centre: a tilted end must not count as a surface above the floor
+        flat = [np.where([True, True, False], v[m], 0.0) for v in (a, b)]
+        for Q, q in _spread(P[m], *flat, w[m] / cell ** 2, cell):
+            ij = (np.floor(Q[:, :2] / cell) - lo).astype(int)
+            ok = ((ij >= 0) & (ij < size)).all(1)
+            k = np.full(len(Q), -1)
+            k[ok] = index[ij[ok, 0], ij[ok, 1]]
+            ok = k >= 0
+            np.add.at(vol, (k[ok], np.minimum(((top - 0.5 - Q[ok, 2]) / dz).astype(int), n - 1)), q[ok])
+    if not vol.any():
         raise ValueError("no floor found under the camera path, so there is no height to cut the map at")
-    smooth = np.convolve(hist, np.ones(5), "same")
-    k = int(np.argmax(smooth))
-    sel = slice(max(0, k - 2), k + 3)
-    mid = (edges[:-1] + edges[1:]) / 2
-    return float(np.average(mid[sel], weights=hist[sel]))
+    tau = np.cumsum(vol, 1)
+    hit = tau[:, -1] >= BLOCK_TAU
+    if hit.mean() >= 0.2:
+        k = float(np.median(np.argmax(tau[hit] >= BLOCK_TAU, axis=1)))
+    else:
+        k = float(np.argmax(np.convolve(vol.sum(0), np.ones(5), "same")))
+    # the surface has some thickness: its middle, not where the light was stopped
+    near = np.abs(np.arange(n) - k) <= 3
+    k = float(np.average(np.arange(n)[near], weights=vol.sum(0)[near] + 1e-12))
+    return top - 0.5 - (k + 0.5) * dz
 
 
 def _spread(P, a, b, w, cell):
@@ -150,6 +171,7 @@ def build(ply: str | Path | plyio.GaussianPly, cams: np.ndarray, cell: float = 0
     c = np.floor((cams[:, :2] - lo) / cell).astype(int)
     path[c[:, 1], c[:, 0]] = 1
     crossed = float(occ[path > 0].mean())
+    haze = np.percentile(vol[1:].max(0)[path > 0], [50, 90])  # what stands on the path is haze: compare with BLOCK_TAU
     walked = cv2.dilate(path, _disc(WALKED, cell))
     occ[walked > 0] = 0
     floor = cv2.morphologyEx((vol[0] >= FLOOR_TAU).astype(np.uint8), cv2.MORPH_CLOSE, _disc(CLOSE_GAP, cell))
@@ -167,7 +189,8 @@ def build(ply: str | Path | plyio.GaussianPly, cams: np.ndarray, cell: float = 0
     stats = {"floor_z": round(fz, 3), "camera_height": round(float(np.median(cams[:, 2])) - fz, 2),
              "camera_z_range": round(float(np.ptp(np.percentile(cams[:, 2], [2, 98]))), 2),
              "robot_height": height, "free_m2": round(float((out == FREE).sum()) * cell ** 2, 1),
-             "occupied_cells": int((out == OCCUPIED).sum()), "path_through_obstacles": round(crossed, 3)}
+             "occupied_cells": int((out == OCCUPIED).sum()), "path_through_obstacles": round(crossed, 3),
+             "path_haze": [round(float(v), 2) for v in haze]}
     return NavMap(out, (float(lo[0] + x0 * cell), float(lo[1] + y0 * cell)), cell, stats)
 
 

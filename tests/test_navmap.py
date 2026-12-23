@@ -60,6 +60,13 @@ def at(m, x, y):
     return int(m.grid[H - 1 - int((y - m.origin[1]) / m.cell), int((x - m.origin[0]) / m.cell)])
 
 
+def test_floor_is_the_surface_seen_from_above_not_a_thicker_layer_below():
+    r = np.random.default_rng(1)
+    m = navmap.build(rooms([sheet(r, (0, 11), (0, 4), -0.15, sigma=0.3, layers=15)]), walk())
+    assert abs(m.stats["floor_z"]) < 0.03 and m.stats["path_through_obstacles"] == 0
+    assert at(m, 0.5, 0.5) == navmap.FREE and at(m, 6.5, 0.9) == navmap.OCCUPIED
+
+
 def test_rooms_door_table_and_unreached_room():
     ply = rooms()
     assert (ply.opacity() < 0.5).all()                                    # nothing in it is opaque

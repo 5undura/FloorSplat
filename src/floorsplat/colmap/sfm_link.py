@@ -75,6 +75,13 @@ class LinkOpts:
     min_spread_m: float = 0.5         # registered images must spread at least this (largest std of centres)
     min_inlier_frac: float = 0.3
     scale_range: tuple = (0.8, 1.25)  # vs start placement
+    # The start size is a guess (camera height, wall fit) and can be off by 1.6x. When most images agree on one rigid
+    # placement, they are the better measurement (paper_e1 12-23: room3, 356 of 538 images within 4 cm, x0.93 of the
+    # true size, was refused for being x0.577 of its start; every wrong fit in that run had under 30% agreeing)
+    strong_frac: float = 0.5
+    strong_inliers: int = 50
+    strong_spread_m: float = 1.0
+    strong_scale_range: tuple = (0.4, 2.5)
     keep_work: bool = False           # False: delete per-round alignment models and BA intermediates (46 GB on 5th)
 
 
@@ -734,7 +741,9 @@ def judge_fit(f: dict | None, M: np.ndarray | None, start: np.ndarray, opts: Lin
     if f["spread_m"] < opts.min_spread_m:
         return f"registered images spread {f['spread_m']} m < {opts.min_spread_m} m (a few images on one spot)"
     sc = compare(M, start)["scale"]
-    lo, hi = opts.scale_range
+    strong = (f["inliers"] >= max(opts.strong_inliers, opts.strong_frac * f["n"])
+              and f["spread_m"] >= opts.strong_spread_m)
+    lo, hi = opts.strong_scale_range if strong else opts.scale_range
     if not lo <= sc <= hi:
         return f"scale x{sc} vs start outside {lo}~{hi}"
     return None

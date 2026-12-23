@@ -144,6 +144,16 @@ def test_room_with_a_size_guess_far_off(building, tmp_path, monkeypatch):
     np.testing.assert_allclose(r["matrix"], out["corr"]["matrix"] @ t, atol=1e-9)
 
 
+def test_few_images_count_only_when_they_land_on_the_candidate(building, tmp_path, monkeypatch):
+    truth, room = building[2], building[1]
+    out, _ = run_place(building, tmp_path, monkeypatch, lambda s: (truth, 5) if off(s, truth, room) < 0.6 else (None, 0))
+    assert out["room"]["source"] == "auto_layout"
+    away = lp._sim(0, 1, (1.2, 0), np.zeros(2)) @ truth
+    out, _ = run_place(building, tmp_path, monkeypatch, lambda s: (away, 5) if off(s, truth, room) < 0.6 else (None, 0))
+    assert out["room"]["source"] == "auto_beside"
+    assert any("somewhere else" in (i["reason"] or "") for c in out["room"]["layout"]["candidates"] for i in c["images"])
+
+
 def test_unconfirmed_or_contradicting_candidates_are_not_used(building, tmp_path, monkeypatch):
     out, _ = run_place(building, tmp_path, monkeypatch, lambda s: (None, 0))
     assert out["room"]["source"] == "auto_beside" and "no candidate position confirmed" in out["room"]["layout"]["reason"]

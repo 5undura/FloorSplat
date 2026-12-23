@@ -18,6 +18,14 @@ listed under "Upgrading" in that release.
   Setting `merge.auto_place_layout` (on). On 60 simulated rooms the true position was among the 5 candidates for
   28 of 30 rooms of different shapes and 24 of 30 identical rooms; not yet run on real sections.
 
+### Changed after the paper runs of 2026-12-23
+- link: an initial alignment on which at least half of the images (50 or more, spread over 1 m) agree may differ from the
+  start size by up to 2.5x (was 1.25x). The start size is a guess; a right placement of room3 was refused because of it.
+- Placement from a local floor plan: 4 agreeing images are enough when they land on the candidate itself (0.5 m, 10
+  degrees, 15% in size). Before, `merge.seam_image_min` (6) always applied, and a candidate 8 cm off was dropped with 5.
+- export-nav: the floor is the surface seen from above on the walked path, no longer the level with the most splats,
+  which can be a hidden layer below it. `path_haze` in its statistics tells how dense the haze on the path is.
+
 ### Added: web page of the building
 - `floorsplat export-web <project>` writes a folder for any static web host: the building in three levels of detail that
   load near the viewer first, with a walk mode that stops at walls. Uses PlayCanvas SplatTransform (MIT, installed

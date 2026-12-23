@@ -34,6 +34,7 @@ GAP = 2.0                # m between unattached sections placed side by side
 WORK = "auto_place"
 LAYOUT_TRY = 5           # candidate positions tried per section and search
 LAYOUT_MAX_CHANGE = 1.5  # m: the images must agree with the candidate they started from
+LAYOUT_MIN_IMAGES = 4    # images enough when they land on the candidate itself (paper_e1 12-23: room3 at 0.08 m had 5 of 6)
 RIVAL = 0.5              # another position confirmed by this share of the best one's images = ambiguous
 MIN_SPREAD_ENDS = 0.25   # m: the overlap between two videos is often only a few metres of walking
 
@@ -116,6 +117,14 @@ def _same_place(A: np.ndarray, B: np.ndarray, C: np.ndarray) -> bool:
     return float(np.median(np.linalg.norm((C @ A[:3, :3].T + A[:3, 3]) - (C @ B[:3, :3].T + B[:3, 3]), axis=1))) < 0.5
 
 
+def _confirms(A: np.ndarray, B: np.ndarray, C: np.ndarray) -> bool:
+    """A, from a few images, is the candidate B itself: same place, direction (10 deg) and size (15%)."""
+    a, b = (np.asarray(M, float)[:3, :3] for M in (A, B))
+    sa, sb = np.cbrt(np.linalg.det(a)), np.cbrt(np.linalg.det(b))
+    ang = np.degrees(np.arccos(np.clip((np.trace((a / sa).T @ (b / sb)) - 1) / 2, -1, 1)))
+    return _same_place(A, B, C) and ang <= 10 and 1 / 1.15 <= sa / sb <= 1.15
+
+
 def by_layout(n: str, M0: np.ndarray, src, refs: list, exe: str | None, root: Path, opts: seam_register.Opts,
               extract_args=(), match_args=(), log=lambda m: None, guess: bool = False) -> tuple[dict | None, dict]:
     """Candidate positions of section n from local floor plans, each checked by images. refs: [(name, 4x4, Source)].
@@ -126,7 +135,8 @@ def by_layout(n: str, M0: np.ndarray, src, refs: list, exe: str | None, root: Pa
     sec_cells = layout_place.cells(m, M0)
     rec: dict = {"candidates": []}
     near = seam_register.Opts(**{**opts.__dict__, "select": "near", "min_spread": MIN_SPREAD_ENDS,
-                                 "max_change": LAYOUT_MAX_CHANGE})
+                                 "max_change": LAYOUT_MAX_CHANGE,
+                                 "min_images": min(opts.min_images, LAYOUT_MIN_IMAGES)})
     C = seam_register.cam_table(m)[2]
     cand, good = [], []
 
@@ -142,11 +152,13 @@ def by_layout(n: str, M0: np.ndarray, src, refs: list, exe: str | None, root: Pa
             d = np.linalg.norm(P[:, None, :2] - Q[None, ::3, :2], axis=2).min(1)
             count[k] = int((d < near.dist).sum())
         for k in sorted(count, key=count.get, reverse=True)[:2]:
-            if count[k] < near.min_images:
+            if count[k] < opts.min_images:
                 continue
             Mr, _, sr = ref_models[k]
             S, a = seam_register.align_pair(exe, sr, src, Mr, M, root / WORK / f"{n}__{k}_layout{i + 1}", near, log,
                                             extract_args, match_args, b_scale_guess=guess)
+            if S is not None and (a.get("inliers") or 0) < opts.min_images and not _confirms(Mr @ S, M, C):
+                S, a = None, {**a, "reason": f"only {a.get('inliers')} images, and they put it somewhere else"}
             r["images"].append({"ref": k, "ok": S is not None, "inliers": a.get("inliers"), "reason": a.get("reason")})
             if S is not None:
                 good.append((int(a.get("inliers") or 0), i, {"matrix": Mr @ S, "ref": k, "seam": a}))

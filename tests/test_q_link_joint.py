@@ -354,7 +354,12 @@ def test_judge_fit_rejects_clustered_or_rescaled():
     good = {"n": 100, "inliers": 80, "spread_m": 1.2}
     assert sfm_link.judge_fit(good, np.eye(4), np.eye(4), o) is None
     assert "spread" in sfm_link.judge_fit({**good, "spread_m": 0.14}, np.eye(4), np.eye(4), o)
-    assert "scale" in sfm_link.judge_fit(good, sim(0.607), np.eye(4), o)
+    few = {"n": 100, "inliers": 40, "spread_m": 1.2}
+    assert "scale" in sfm_link.judge_fit(few, sim(0.607), np.eye(4), o)
+    # paper_e1 12-23: room3 was right (356 of 538 images) and refused because its start size was off
+    assert sfm_link.judge_fit({"n": 538, "inliers": 356, "spread_m": 1.5}, sim(0.577), np.eye(4), sfm_link.LinkOpts()) is None
+    assert "scale" in sfm_link.judge_fit({"n": 538, "inliers": 356, "spread_m": 0.7}, sim(0.577), np.eye(4), sfm_link.LinkOpts())
+    assert "scale" in sfm_link.judge_fit(good, sim(0.3), np.eye(4), o)
     assert "inliers" in sfm_link.judge_fit({**good, "inliers": 17, "n": 100}, np.eye(4), np.eye(4), o)
 
 
