@@ -720,6 +720,9 @@ class MergeCfg:
     # from camera height (register.route_free_camera_height), then attached to an earlier section by matching images
     # near the ends of both videos. Sections that attach to nothing are put beside the others with a warning
     auto_place: bool = True
+    # A section whose images match no placed section: guess positions from its local floor plan (walls, seen-empty space,
+    # walked path; colmap/layout_place.py) and run the image alignment again from each guess. Images still decide.
+    auto_place_layout: bool = True
     auto_place_images: int = 60      # images sampled per section (a third at each end of the video)
 
 

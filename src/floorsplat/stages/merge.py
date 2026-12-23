@@ -867,7 +867,7 @@ def image_seams(names: list[str], secmap: dict, layout: dict, plan, cfg, root: P
         if cams[n] is None:
             layout[n]["seam_image_align"] = {"applied": False, "reason": "no registration model"}
             continue
-        if str(layout[n].get("source", "")).startswith("auto_images"):
+        if str(layout[n].get("source", "")).startswith(("auto_images", "auto_layout")):
             layout[n]["seam_image_align"] = {"applied": False, "reason": "already placed from images (auto_place)"}
             continue
         if layout[n].get("pinned"):           # review 12-20: a hand placement was snapped up to 3 m / 20 deg away
@@ -2253,7 +2253,8 @@ class Merge(Stage):
                                       pr.cfg.register.route_free_camera_height, pr.cfg.register.extract_args,
                                       pr.cfg.register.match_args, ctx.log, given=given,
                                       extents={n: _xyz_sample(plys[n]) for n in [*lost, *refs]},
-                                      placed=refs or None, anchor=names[0] if refs else None)
+                                      placed=refs or None, anchor=names[0] if refs else None,
+                                      layout=bool(mc0.auto_place_layout))
             for n, rec in placed.items():
                 layout[n] = rec
                 if rec.get("warning"):

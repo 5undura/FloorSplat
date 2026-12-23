@@ -12,7 +12,11 @@ got "sections without placement" at merge as soon as there were two sections.
            alignment of colmap/seam_register.align_pair in "ends" mode: no start placement is trusted, images are
            sampled with extra weight at both ends of each video (where consecutive captures usually overlap) and
            every A x B pair is matched. Placed sections are tried newest first. M_k = M_ref @ S.
-3 fallback A section that attaches to nothing is put beside the others (no overlap) and flagged: the result still
+3 layout   A section that attached to nothing: candidate positions from its own local floor plan (colmap/layout_place.py:
+           walls, seen-empty space, walked path against everything placed so far), then the image alignment again from
+           each candidate, now with only the images that would face each other there. The images decide: no candidate
+           confirmed, or two that contradict each other = not placed. Section attached this way = "auto_layout".
+4 fallback A section that attaches to nothing is put beside the others (no overlap) and flagged: the result still
            opens, and merged/layout.json (no plan: the GUI's "Adjust position in the building" needs one) can fix it.
 """
 from __future__ import annotations
@@ -21,13 +25,16 @@ from pathlib import Path
 
 import numpy as np
 
-from . import model as cmodel, seam_register
+from . import layout_place, model as cmodel, seam_register
 from .pair_verify import level_rotation
 from .scale_cue import STEP_GUESS, measure_floor_any_unit
 
 FALLBACK_STEP = STEP_GUESS     # m between consecutive kept frames when no floor is visible (rough)
 GAP = 2.0                # m between unattached sections placed side by side
 WORK = "auto_place"
+LAYOUT_TRY = 5           # candidate positions tried per section
+LAYOUT_MAX_CHANGE = 1.5  # m: the images must agree with the candidate they started from
+RIVAL = 0.5              # another position confirmed by this share of the best one's images = ambiguous
 MIN_SPREAD_ENDS = 0.25   # m: the overlap between two videos is often only a few metres of walking
 
 
@@ -104,11 +111,65 @@ def _placed_cams(src) -> np.ndarray | None:
         return None
 
 
+def _same_place(A: np.ndarray, B: np.ndarray, C: np.ndarray) -> bool:
+    """Two placements of the cameras C agree (median distance under 0.5 m)."""
+    return float(np.median(np.linalg.norm((C @ A[:3, :3].T + A[:3, 3]) - (C @ B[:3, :3].T + B[:3, 3]), axis=1))) < 0.5
+
+
+def by_layout(n: str, M0: np.ndarray, src, refs: list, exe: str | None, root: Path, opts: seam_register.Opts,
+              extract_args=(), match_args=(), log=lambda m: None, guess: bool = False) -> tuple[dict | None, dict]:
+    """Candidate positions of section n from local floor plans, each checked by images. refs: [(name, 4x4, Source)].
+    -> ({"matrix", "ref", "seam"} or None, record). See layout_place."""
+    ref_models = {k: (np.asarray(M, float), cmodel.read_model(s.model_dir), s) for k, M, s in refs}
+    m = cmodel.read_model(src.model_dir)
+    cand = layout_place.candidates(layout_place.join([layout_place.cells(rm, M) for M, rm, _ in ref_models.values()]),
+                                   layout_place.cells(m, M0), LAYOUT_TRY)
+    rec: dict = {"candidates": []}
+    near = seam_register.Opts(**{**opts.__dict__, "select": "near", "min_spread": MIN_SPREAD_ENDS,
+                                 "max_change": LAYOUT_MAX_CHANGE})
+    C = seam_register.cam_table(m)[2]
+    good = []
+    for i, c in enumerate(cand):
+        M = c["M"] @ M0
+        P = C @ M[:3, :3].T + M[:3, 3]
+        r = {"matrix_4x4": np.round(M, 6).tolist(), **{k: round(float(c[k]), 3) for k in
+                                                       ("score", "matched_m", "conflict", "yaw_deg", "scale")}, "images": []}
+        rec["candidates"].append(r)
+        count = {}
+        for k, (Mr, rm, _) in ref_models.items():
+            Q = seam_register.cam_table(rm)[2] @ Mr[:3, :3].T + Mr[:3, 3]
+            d = np.linalg.norm(P[:, None, :2] - Q[None, ::3, :2], axis=2).min(1)
+            count[k] = int((d < near.dist).sum())
+        for k in sorted(count, key=count.get, reverse=True)[:2]:
+            if count[k] < near.min_images:
+                continue
+            Mr, _, sr = ref_models[k]
+            S, a = seam_register.align_pair(exe, sr, src, Mr, M, root / WORK / f"{n}__{k}_layout{i + 1}", near, log,
+                                            extract_args, match_args, b_scale_guess=guess)
+            r["images"].append({"ref": k, "ok": S is not None, "inliers": a.get("inliers"), "reason": a.get("reason")})
+            if S is not None:
+                good.append((int(a.get("inliers") or 0), i, {"matrix": Mr @ S, "ref": k, "seam": a}))
+                break
+    log(f"{n}: {len(cand)} candidate positions from the local floor plan, {len(good)} confirmed by images")
+    if not good:
+        rec["reason"] = "no candidate position confirmed by images" if cand else "no candidate position"
+        return None, rec
+    good.sort(key=lambda g: -g[0])
+    best = good[0]
+    rivals = [g for g in good[1:] if g[0] >= RIVAL * best[0] and not _same_place(g[2]["matrix"], best[2]["matrix"], C)]
+    if rivals:
+        rec["reason"] = (f"images confirm {1 + len(rivals)} different positions (candidates "
+                         f"{', '.join(str(g[1] + 1) for g in [best, *rivals])}): rooms or corridors look alike")
+        return None, rec
+    rec["used"] = best[1] + 1
+    return best[2], rec
+
+
 def place(names: list[str], sources: dict, exe: str | None, root: Path, opts: seam_register.Opts,
           cam_height: float = 1.4, extract_args=(), match_args=(), log=lambda m: None,
           given: dict | None = None, extents: dict | None = None, placed: dict | None = None,
-          anchor: str | None = None) -> dict[str, dict]:
-    """{name: {"matrix": 4x4, "source": "auto_images"|"auto_frame"|"auto_beside", ...}} for sections with a model.
+          anchor: str | None = None, layout: bool = True) -> dict[str, dict]:
+    """{name: {"matrix": 4x4, "source": "auto_images"|"auto_layout"|"auto_frame"|"auto_beside", ...}} for sections with a model.
     sources: {name: seam_register.Source | None}. given: {name: (4x4 frame, m_per_unit)} from walls.detect planes.json
     (same model) used instead of measuring the floor again. extents: {name: (N, 3) splat centres in model coords} so
     sections put side by side do not overlap.
@@ -135,6 +196,14 @@ def place(names: list[str], sources: dict, exe: str | None, root: Path, opts: se
             log(f"warning: {n} size is a guess ({STEP_GUESS} m between frames; photo sets are often far sparser). "
                 "Add a tape-measured distance under scale.known_length for true size")
     ends = seam_register.Opts(**{**opts.__dict__, "select": "ends", "min_spread": MIN_SPREAD_ENDS})
+    lost: dict[str, list] = {}
+
+    def usable_refs():
+        return [(k, v[0], v[1]) for k, v in placed.items() if v[1] is not None] + \
+            [(k, o["matrix"], sources[k]) for k, o in out.items()]
+
+    def guessed(rec):
+        return str(rec.get("scale_from", "")).startswith(("camera step", "none"))
     for n in names:
         if n not in frames:
             continue
@@ -143,13 +212,10 @@ def place(names: list[str], sources: dict, exe: str | None, root: Path, opts: se
             out[n] = {"matrix": M0, "source": "auto_frame", "frame": frec}
             continue
         tried = []
-        refs = [(k, v[0], v[1]) for k, v in placed.items() if v[1] is not None] + \
-            [(k, o["matrix"], sources[k]) for k, o in out.items() if o["source"] != "auto_beside"]
-        for ref, M_ref, src_ref in reversed(refs):
-            guess = str(frec.get("scale_from", "")).startswith(("camera step", "none"))
+        for ref, M_ref, src_ref in reversed(usable_refs()):
             S, rec = seam_register.align_pair(exe, src_ref, sources[n], M_ref, M0,
                                               root / WORK / f"{n}__{ref}", ends, log, extract_args, match_args,
-                                              b_scale_guess=guess)
+                                              b_scale_guess=guessed(frec))
             if S is not None:
                 out[n] = {"matrix": M_ref @ S, "source": "auto_images", "ref": ref, "frame": frec,
                           "seam": rec}
@@ -159,6 +225,26 @@ def place(names: list[str], sources: dict, exe: str | None, root: Path, opts: se
             tried.append({"ref": ref, "reason": rec.get("reason")})
             log(f"{n}: not attached to {ref}: {rec.get('reason')}")
         else:
+            lost[n] = tried
+    maybe: dict[str, dict] = {}
+    again = layout and bool(lost)
+    while again:                                 # a section placed this way may be what the next one touches
+        again = False
+        for n in list(lost):
+            M0, frec = frames[n]
+            refs = usable_refs()
+            if not refs:
+                continue
+            got, maybe[n] = by_layout(n, M0, sources[n], refs, exe, root, opts, extract_args, match_args, log,
+                                      guessed(frec))
+            if got is not None:
+                out[n] = {**got, "source": "auto_layout", "frame": frec, "tried": lost.pop(n), "layout": maybe[n]}
+                log(f"{n}: attached to {got['ref']} from its local floor plan, confirmed by "
+                    f"{got['seam'].get('inliers')} images")
+                again = bool(lost)
+    if lost:
+        for n, tried in lost.items():
+            M0, frec = frames[n]
             ex = extents or {}
             his = [_extent(o["matrix"], cams[k], ex.get(k))[1][0] for k, o in out.items()]
             for k, (Mk, sk) in placed.items():
@@ -177,5 +263,7 @@ def place(names: list[str], sources: dict, exe: str | None, root: Path, opts: se
                                  "merged/layout.json: change the last column (x, y shift in metres) of its matrix_4x4, "
                                  "set its \"source\" to \"manual\" so the next merge keeps it, then `floorsplat run "
                                  "<project> --rerun merge`; or film an overlap between videos"}
+            if maybe.get(n):
+                out[n]["layout"] = maybe[n]
             log(f"{n}: WARNING {out[n]['warning']}")
     return out
