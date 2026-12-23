@@ -104,7 +104,8 @@ def test_experiment_runs_all_arms_without_touching_the_project(tmp_path, monkeyp
     by = {k: [s for s in seen if s[0] == k] for k in ("plain", "static", "noise", "patched")}
     assert {s[1] for s in by["plain"]} == {400} and by["noise"][0][1] > 400 and by["noise"][-1][1] == 400
     assert np.array_equal(by["static"][0][2], by["static"][1][2]) and not np.array_equal(by["noise"][0][2], by["noise"][1][2])
-    assert by["patched"][0][3][0] == "--noise-ply"
+    assert by["patched"][0][3][0] == "--noise-ply" and by["patched"][0][3][-1] == str(30000 + 2 * 400)
+    assert [len(by[k]) for k in ("plain", "static", "noise", "patched")] == [3, 3, 3, 1]        # rounds + polish
     n = len(seen)
     assert run.main(args) == 0 and len(seen) == n                                  # finished arms are not run again
     assert "| noise | 20.0 |" in (tmp_path / "o/result.md").read_text()

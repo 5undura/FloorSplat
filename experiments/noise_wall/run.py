@@ -1,16 +1,17 @@
 """Does noise behind the walls make them opaque? One finished section, several short finetunes, one table.
 
   python experiments/noise_wall/run.py --project <P> --section <S> --out <O> [--arms plain static noise]
-        [--rounds 5 --iters 400] [--brush-noise <patched brush>]
+        [--rounds 5 --iters 400 --polish 800] [--brush-noise <patched brush>]
 
 Every arm starts from the trained and cleaned PLY before the fill stage (fill puts photo-coloured discs 1.5 cm behind the
-walls: they would hide the noise and count as coverage of the wall) and trains rounds x iters steps with the finetune settings:
+walls: they would hide the noise and count as coverage of the wall) and trains rounds x iters steps
+plus polish steps without noise (they win back part of the picture quality), with the finetune settings:
   plain    nothing added
   static   noise splats behind the walls, same colours in every round
   noise    noise splats behind the walls, new colours each round (unmodified Brush: colours are fixed within a round)
-  patched  needs --brush-noise, a Brush with noise.patch: colours change every step, one run of rounds x iters steps
+  patched  needs --brush-noise, a Brush built with brush-noise.patch (README.md): colours change every step, one run
 Brush holds out every 8th image (the source PLY may have been trained on them: compare arms with each other, not with
-earlier numbers). Noise is removed from every result before it is measured.
+earlier numbers). Noise is removed from every result before it is measured; the scores come from the polish steps.
 <O>/result.json and result.md: held-out PSNR / SSIM, and vrview (share of looks at a wall with < 50% / < 90% coverage on
 the wall itself). Nothing in the project is written.
 """
@@ -22,7 +23,6 @@ import shutil
 import sys
 import time
 from pathlib import Path
-from types import SimpleNamespace
 
 import numpy as np
 
@@ -82,7 +82,10 @@ def main(argv=None) -> int:
     ap.add_argument("--rounds", type=int, default=5)
     ap.add_argument("--iters", type=int, default=400)
     ap.add_argument("--brush-noise", help="Brush built with noise.patch (arm patched)")
+    ap.add_argument("--polish", type=int, default=800)
     a = ap.parse_args(argv)
+    if a.polish < 1:
+        ap.error("--polish must be at least 1: the scores without noise come from it")
     if "patched" in a.arms and not a.brush_noise:
         ap.error("the patched arm needs --brush-noise")
     pr, out = Project(Path(a.project)), Path(a.out)
@@ -113,7 +116,7 @@ def main(argv=None) -> int:
     out.mkdir(parents=True, exist_ok=True)
     f = out / "result.json"
     res = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
-    key = {"input": str(src), "mtime": src.stat().st_mtime, "rounds": a.rounds, "iters": a.iters}
+    key = {"input": str(src), "mtime": src.stat().st_mtime, "rounds": a.rounds, "iters": a.iters, "polish": a.polish}
     if res.get("run") != key:
         res = {"run": key, "splats": base.n, "noise": {**rec, "splats": nz.n}, "planes": len(planes), "arms": {}}
     print(f"{a.section}: {base.n:,} splats, {len(planes)} planes, {nz.n:,} noise splats ({rec['carved']:,} carved)")
@@ -129,8 +132,9 @@ def main(argv=None) -> int:
         if arm == "patched":
             w.mkdir()
             plyio.write(w / "noise.ply", nz)
-            cur, ev = train(a.brush_noise, data, base, w / "r1", preset, s0, a.rounds * a.iters, fc,
-                            ["--noise-ply", str((w / "noise.ply").resolve())])
+            n = a.rounds * a.iters
+            cur, ev = train(a.brush_noise, data, base, w / "r1", preset, s0, n + a.polish, fc,
+                            ["--noise-ply", str((w / "noise.ply").resolve()), "--noise-end-iter", str(s0 + n)])
         else:
             for k in range(a.rounds):
                 x = plyio.GaussianPly(nz.data.copy(), [])
@@ -139,9 +143,8 @@ def main(argv=None) -> int:
                 both = cur if arm == "plain" else plyio.concat([cur, x])
                 got, ev = train(exe, data, both, w / f"r{k + 1}", preset, s0 + k * a.iters, a.iters, fc)
                 cur = got if arm == "plain" else noise.strip(got, cur.n, x, 0.05 * unit)
-                print(f"  {arm} round {k + 1}/{a.rounds}: held-out PSNR with noise present {ev['psnr']}", flush=True)
-            if arm != "plain":                    # score without noise: two steps, positions and sizes fixed
-                _, ev = train(exe, data, cur, w / "eval", preset, s0, 2, SimpleNamespace(lr_mean=0.0, lr_scale=0.0))
+                print(f"  {arm} round {k + 1}/{a.rounds}: held-out PSNR {ev['psnr']}" + ("" if arm == "plain" else " (noise in the picture)") + f"", flush=True)
+            cur, ev = train(exe, data, cur, w / "polish", preset, s0 + a.rounds * a.iters, a.polish, fc)
         plyio.write(w / "splat.ply", cur)
         res["arms"][arm] = {**ev, "minutes": round((time.time() - t0) / 60, 1), "translucent": plyio.stats(cur)["translucent_ratio"],
                             "vr": measure(cur, planes, model, F)}

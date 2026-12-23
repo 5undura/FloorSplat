@@ -1,0 +1,229 @@
+diff --git a/crates/brush-process/src/config.rs b/crates/brush-process/src/config.rs
+index ca6a3780..c3aafdb5 100644
+--- a/crates/brush-process/src/config.rs
++++ b/crates/brush-process/src/config.rs
+@@ -1,3 +1,4 @@
++// Modified for FloorSplat (2026-12): --noise-ply, see experiments/noise_wall in github.com/5undura/FloorSplat.
+ use brush_dataset::config::{LoadDataseConfig, ModelConfig};
+ use brush_train::config::TrainConfig;
+ use clap::{Args, Parser};
+@@ -34,6 +35,20 @@ pub struct ProcessConfig {
+         default_value = "export_{iter}.ply"
+     )]
+     pub export_name: String,
++
++    /// Ply file with opaque splats to put behind surfaces, so that see-through surfaces
++    /// give a wrong color. They get new random colors every step, and are only
++    /// used in the training render: never optimized, evaluated or exported.
++    ///
++    /// Keep this file outside of the dataset folder. Relative paths are relative to the CWD.
++    #[arg(long, help_heading = "Noise options")]
++    pub noise_ply: Option<String>,
++    /// First iteration to use the noise splats.
++    #[arg(long, help_heading = "Noise options", default_value = "0")]
++    pub noise_start_iter: u32,
++    /// Iteration at which to stop using the noise splats. By default they are used until the end.
++    #[arg(long, help_heading = "Noise options")]
++    pub noise_end_iter: Option<u32>,
+ }
+ 
+ #[derive(Parser, Clone)]
+diff --git a/crates/brush-process/src/train_stream.rs b/crates/brush-process/src/train_stream.rs
+index 3e94dce4..5195f1b2 100644
+--- a/crates/brush-process/src/train_stream.rs
++++ b/crates/brush-process/src/train_stream.rs
+@@ -1,3 +1,4 @@
++// Modified for FloorSplat (2026-12): --noise-ply, see experiments/noise_wall in github.com/5undura/FloorSplat.
+ use crate::{
+     config::{ProcessArgs, ProcessConfig, RerunConfig},
+     emit_warnings::WarningEmitter,
+@@ -12,6 +13,7 @@ use brush_render::{
+     MainBackend,
+     gaussian_splats::{RandomSplatsConfig, Splats},
+ };
++use brush_serde::load_splat_from_ply;
+ use brush_train::{
+     eval::eval_stats,
+     msg::{RefineStats, TrainStepStats},
+@@ -111,6 +113,20 @@ pub(crate) async fn train_stream(
+     let mut dataloader = SceneLoader::new(&dataset.train, 42, &device);
+     let mut trainer = SplatTrainer::new(&process_args.train_config, &device, splats.clone()).await;
+ 
++    if let Some(path) = &process_config.noise_ply {
++        let data = std::fs::read(path).context(format!("Failed to read noise ply {path}"))?;
++        let noise = load_splat_from_ply(data.as_slice(), None, device.clone())
++            .await
++            .context(format!("Failed to load noise ply {path}"))?
++            .splats;
++        let iters = process_config.noise_start_iter
++            ..process_config
++                .noise_end_iter
++                .unwrap_or(process_args.train_config.total_steps);
++        log::info!("Using {} noise splats in {iters:?}", noise.num_splats());
++        trainer.set_noise_splats(noise, iters);
++    }
++
+     log::info!("Start training loop.");
+     for iter in process_args.process_config.start_iter..process_args.train_config.total_steps {
+         let step_time = Instant::now();
+diff --git a/crates/brush-train/src/train.rs b/crates/brush-train/src/train.rs
+index 47aa0710..d1c7d3f1 100644
+--- a/crates/brush-train/src/train.rs
++++ b/crates/brush-train/src/train.rs
+@@ -1,3 +1,4 @@
++// Modified for FloorSplat (2026-12): --noise-ply, see experiments/noise_wall in github.com/5undura/FloorSplat.
+ use crate::{
+     adam_scaled::{AdamScaled, AdamScaledConfig, AdamState},
+     config::TrainConfig,
+@@ -13,7 +14,10 @@ use brush_render::{
+     MainBackend,
+     gaussian_splats::{Splats, inverse_sigmoid},
+ };
+-use brush_render::{bounding_box::BoundingBox, sh::sh_coeffs_for_degree};
++use brush_render::{
++    bounding_box::BoundingBox,
++    sh::{rgb_to_sh, sh_coeffs_for_degree},
++};
+ use brush_render_bwd::burn_glue::SplatForwardDiff;
+ use burn::{
+     backend::{
+@@ -36,7 +40,7 @@ use burn::{
+ use burn_cubecl::cubecl::Runtime;
+ use glam::Vec3;
+ use hashbrown::{HashMap, HashSet};
+-use std::f64::consts::SQRT_2;
++use std::{f64::consts::SQRT_2, ops::Range};
+ use tracing::trace_span;
+ 
+ const MIN_OPACITY: f32 = 2.0 / 255.0;
+@@ -44,6 +48,14 @@ const MIN_OPACITY: f32 = 2.0 / 255.0;
+ type DiffBackend = Autodiff<MainBackend>;
+ type OptimizerType = OptimizerAdaptor<AdamScaled, Splats<DiffBackend>, DiffBackend>;
+ 
++/// Fixed splats that are only drawn in the training render, with new random colors every step.
++/// Placed behind surfaces, they make anything see-through give a wrong color
++/// (Noise Guided Splatting, arXiv 2510.15736). Never optimized, refined, evaluated or exported.
++struct NoiseSplats {
++    splats: Splats<MainBackend>,
++    iters: Range<u32>,
++}
++
+ pub struct SplatTrainer {
+     config: TrainConfig,
+     sched_mean: ExponentialLrScheduler,
+@@ -55,6 +67,8 @@ pub struct SplatTrainer {
+ 
+     bounds: BoundingBox,
+ 
++    noise: Option<NoiseSplats>,
++
+     #[cfg(not(target_family = "wasm"))]
+     lpips: Option<lpips::LpipsModel<DiffBackend>>,
+ }
+@@ -94,11 +108,17 @@ impl SplatTrainer {
+             refine_record: None,
+             ssim,
+             bounds,
++            noise: None,
+             #[cfg(not(target_family = "wasm"))]
+             lpips: (config.lpips_loss_weight > 0.0).then(|| lpips::load_vgg_lpips(device)),
+         }
+     }
+ 
++    /// Draw `splats` with random colors in the training render of the given iterations.
++    pub fn set_noise_splats(&mut self, splats: Splats<MainBackend>, iters: Range<u32>) {
++        self.noise = Some(NoiseSplats { splats, iters });
++    }
++
+     pub fn step(
+         &mut self,
+         iter: u32,
+@@ -112,19 +132,60 @@ impl SplatTrainer {
+         let [img_h, img_w, _] = batch.img_tensor.dims();
+         let camera = &batch.camera;
+ 
++        let num_splats = splats.num_splats() as usize;
++        let noise = self
++            .noise
++            .as_ref()
++            .filter(|n| n.iters.contains(&iter))
++            .map(|n| &n.splats);
++
+         let (pred_image, aux, refine_weight_holder) = trace_span!("Forward").in_scope(|| {
+             // Could generate a random background color, but so far
+             // results just seem worse.
+             let background = Vec3::ZERO;
+ 
++            let mut means = splats.means.val();
++            let mut log_scales = splats.log_scales.val();
++            let mut rotation = splats.rotation.val();
++            let mut sh_coeffs = splats.sh_coeffs.val();
++            let mut raw_opacity = splats.raw_opacity.val();
++
++            if let Some(noise) = noise {
++                // `from_inner` tensors are untracked, so no gradients are kept for the noise.
++                let add = |x, n| Tensor::cat(vec![x, Tensor::from_inner(n)], 0);
++                means = add(means, noise.means.val());
++                log_scales = add(log_scales, noise.log_scales.val());
++                rotation = add(rotation, noise.rotation.val());
++                raw_opacity = Tensor::cat(
++                    vec![raw_opacity, Tensor::from_inner(noise.raw_opacity.val())],
++                    0,
++                );
++
++                // Uniform RGB in [0, 1], the same from every direction.
++                let [_, coeffs, _] = sh_coeffs.dims();
++                let count = noise.num_splats() as usize;
++                let device = noise.device();
++                let max_dc = rgb_to_sh(Vec3::ONE).x as f64;
++                let colors = Tensor::<MainBackend, 3>::zeros([count, coeffs, 3], &device)
++                    .slice_assign(
++                        s![.., 0..1, ..],
++                        Tensor::random(
++                            [count, 1, 3],
++                            Distribution::Uniform(-max_dc, max_dc),
++                            &device,
++                        ),
++                    );
++                sh_coeffs = Tensor::cat(vec![sh_coeffs, Tensor::from_inner(colors)], 0);
++            }
++
+             let diff_out = <DiffBackend as SplatForwardDiff<_>>::render_splats(
+                 camera,
+                 glam::uvec2(img_w as u32, img_h as u32),
+-                splats.means.val().into_primitive().tensor(),
+-                splats.log_scales.val().into_primitive().tensor(),
+-                splats.rotation.val().into_primitive().tensor(),
+-                splats.sh_coeffs.val().into_primitive().tensor(),
+-                splats.raw_opacity.val().into_primitive().tensor(),
++                means.into_primitive().tensor(),
++                log_scales.into_primitive().tensor(),
++                rotation.into_primitive().tensor(),
++                sh_coeffs.into_primitive().tensor(),
++                raw_opacity.into_primitive().tensor(),
+                 background,
+             );
+ 
+@@ -149,6 +210,11 @@ impl SplatTrainer {
+         let pred_rgb = pred_image.clone().slice(s![.., .., 0..3]);
+         let gt_rgb = batch.img_tensor.clone().slice(s![.., .., 0..3]);
+         let visible: Tensor<_, 1> = Tensor::from_primitive(TensorPrimitive::Float(aux.visible));
++        // Noise splats come last. Drop them, so losses and refine stats only see the scene.
++        let visible = match noise {
++            Some(_) => visible.slice(s![0..num_splats]),
++            None => visible,
++        };
+ 
+         let loss = trace_span!("Calculate losses").in_scope(|| {
+             let l1_rgb = (pred_rgb.clone() - gt_rgb.clone()).abs();
+@@ -218,6 +284,10 @@ impl SplatTrainer {
+             let refine_weight = refine_weight_holder
+                 .grad_remove(&mut grads)
+                 .expect("XY gradients need to be calculated.");
++            let refine_weight = match noise {
++                Some(_) => refine_weight.slice(s![0..num_splats]),
++                None => refine_weight,
++            };
+             let device = splats.device();
+             let num_splats = splats.num_splats();
+             let record = self
