@@ -66,6 +66,22 @@ same matches between images near the contact. Time = triangulation and registrat
   have been 40 cm off. The rooms do not look alike here. Section 6800 itself is bent: registered alone, its cameras are 39 cm
   (median) and up to 1 m off. Two places with many points can therefore mean a bent section, and the message says so now.
 
+## 4. Why section 6800 was bent
+All sections here were registered with COLMAP's `global_mapper` to save time. FloorSplat's own default is the incremental
+mapper (`register.pass2_mapper: incremental`).
+
+| Section 6800 (280 images, same matches) | Camera error (median, max) | Placed on 1800 (even, 150 images) |
+|---|---|---|
+| global_mapper | 39 cm, 100 cm | link refused it (part 3) |
+| incremental mapper, 390 s on 2 threads | 1.0 cm, 3.4 cm | yes, 1.1 cm (max 2.4 cm), 2,287 points, 94% of matches |
+
+- The bend is at one turn (frames 7184 to 7220): both halves are right by themselves, but 33 degrees and a third in size apart.
+  This is one more case for keeping the incremental default; the setting already warns that global folds.
+- **Not solved: seeing the bend from the section alone.** Comparing the model's rotation with the matches of neighbouring
+  images gives at most 0.55 degrees in the bent section and up to 0.83 in good ones. The number of points that cross the
+  turn (208) is not special either (191 at another place that is right). Only the second section revealed it.
+- Only the incremental runs of 6800 and 5000 were made (5000: 2.1 cm median, against 0.6 cm with global_mapper).
+
 ## Limits
 One furnished flat with a lot of texture, one camera, one walk. White corridors and rooms that really look alike have
 far fewer good matches; the share limit of 50% may be too strict there. Few pairs: three in part 2 and five in part 3, four mirrored.
