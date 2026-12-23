@@ -28,6 +28,7 @@ MIN_PAIR = 6             # matches with 3D points an image pair needs to propose
 SCALE_RANGE = (0.25, 4.0)
 RIVAL_M, RIVAL_DEG = 0.75, 20.0
 MAX_REFINE = 600         # matches used per least squares (evenly picked)
+RESID_DEPTH = 5.0        # m: resid_cm of a match farther away is given as if it were this far (the misfit is an angle)
 MAX_ID = 2147483647
 
 
@@ -119,11 +120,12 @@ def _votes(d: dict, inl: np.ndarray) -> int:
 
 
 def _resid(d, s, R, t, inl, m_per_a) -> dict:
-    """Distances (cm) between B's points carried to A and their matches; across the view, depth noise is not a misfit."""
+    """Distances (cm) between B's points carried to A and their matches; across the view, depth noise is not a misfit.
+    Depth capped: 3 px on the far end of a 25 m corridor is 8 cm, and right placements were refused for it."""
     if not inl.any():
         return {"rms": 0.0, "median": 0.0, "max": 0.0}
     zb = (np.einsum("nij,nj->ni", d["Ra"][inl], d["XB"][inl] @ (s * R).T + t) + d["ta"][inl])[:, 2]
-    e = errors({k: v[inl] for k, v in d.items()}, s, R, t) * zb * m_per_a * 100
+    e = errors({k: v[inl] for k, v in d.items()}, s, R, t) * np.minimum(zb * m_per_a, RESID_DEPTH) * 100
     return {"rms": round(float(np.sqrt(np.mean(e ** 2))), 2), "median": round(float(np.median(e)), 2), "max": round(float(e.max()), 2)}
 
 

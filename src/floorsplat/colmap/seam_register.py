@@ -73,7 +73,7 @@ MAX_SCALE_RATIO = 1.4      # max scale ratio vs the start placement
 BA_ROUNDS = 2              # bundle_adjuster rounds (point_triangulator re-run in between)
 REG_ROUNDS = 3             # image_registrator rounds (point_triangulator in between, incl. attached B)
 TIMEOUT = 3600             # per COLMAP command (s)
-VERSION = 5   # 4: one DB camera per model camera (12-07), 5: rigid alignment first (12-23)
+VERSION = 6   # 4: one DB camera per model camera (12-07), 5: rigid alignment first (12-23), 6: its residual capped in depth
 RIGID_VOTES = 30           # 3D points of B that must land on their match in A (rigid alignment)
 RIGID_IMAGES = 6           # images of B with matches on that similarity
 RIGID_SHARE = 0.5          # share of all A-B matches (with 3D points) that must agree. Real flat (BundleFusion apt0): right
@@ -395,8 +395,9 @@ def align_pair(exe: str | None, a: Source, b: Source, MA: np.ndarray, MB: np.nda
             if old.get("key") == key and "rec" in old:
                 S = None if old.get("S") is None else np.asarray(old["S"], float)
                 r = dict(old["rec"])
-                if S is not None and not ends:
-                    r["vs_start"] = compare(S, np.linalg.inv(MA) @ MB, MA, CB[ib].mean(0))
+                if S is not None:                              # saved before it was judged, so judge it every time
+                    if not ends:
+                        r["vs_start"] = compare(S, np.linalg.inv(MA) @ MB, MA, CB[ib].mean(0))
                     S, r = _judge(S, r, opts)
                 r["cached"] = True
                 log(f"seam image alignment {b.name} -> {a.name}: reusing previous result ({res_f})")

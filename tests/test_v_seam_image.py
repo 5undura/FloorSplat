@@ -221,6 +221,18 @@ def test_align_pair_fake_colmap(tmp_path, monkeypatch):
     assert sorted(p.name for p in (tmp_path / "B" / "images").iterdir())[0] == "b_0000.jpg"
 
 
+def test_a_refused_result_stays_refused_when_reused(tmp_path, monkeypatch):
+    """"ends" mode: result.json is written before the limits are checked, and the next merge took it without checking."""
+    a, b, B, MB0 = pair_setup(tmp_path)
+    fake = FakeColmap(B, noise=0.004)
+    monkeypatch.setattr(runner, "run", fake)
+    opts = sr.Opts(select="ends", min_spread=99.0)
+    for again in (False, True):
+        S, rec = sr.align_pair("colmap", a, b, np.eye(4), MB0, tmp_path / "w", opts)
+        assert bool(rec.get("cached")) == again
+        assert S is None and "camera spread" in rec["reason"]
+
+
 def test_align_pair_two_camera_model(tmp_path, monkeypatch):
     """Joint training set (two cameras c1_, c2_) as A: no images dropped, one DB camera per camera
     (12-07 final_v2: using only the main camera dropped 19 A images)."""

@@ -71,3 +71,13 @@ def test_section_frame_flags_that_guess():
     pts = {k: cm.Point3D(k, x, np.zeros(3, np.uint8), 0.5, np.array([[1, 0], [2, 0], [3, 0]], np.uint32)) for k, x in enumerate(X, 1)}
     _, rec = auto_place.section_frame(cm.Model({}, ims, pts))
     assert rec["scale_from"].startswith("none measured") and 0.8 < rec["scale"] < 1.25       # qa and merge warn on "none"
+
+
+def test_a_street_seen_through_the_windows_does_not_make_the_floor_a_table():
+    """Upper floor: a quarter of the points lie outside, metres under the floor. The right floor was thrown away."""
+    rng = np.random.default_rng(2)
+    C, X, tl = room(rng)
+    n = len(X) // 3
+    X = np.r_[X, np.c_[rng.uniform(-5, 11, n), rng.uniform(-40, -12, n), rng.uniform(-9, -1, n)]]
+    m = sc.measure_floor_any_unit(C, X, np.full(len(X), 5), 1.4)
+    assert m["ok"] and m["cam_height"] == pytest.approx(1.4, abs=0.03) and m["share_below"] < 0.12

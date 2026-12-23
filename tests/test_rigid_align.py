@@ -159,3 +159,14 @@ def test_linked_images(pair, tmp_path):
     got = ra.linked_images(db, set(A.images), set(B.images))
     assert got and all(n.startswith("b") for n in got)
     assert not ra.linked_images(db, set(), set(B.images))
+
+
+def test_far_points_do_not_refuse_a_right_placement():
+    """Looking down a 25 m corridor: 3 px of misfit are 8 cm at the far end, over merge.seam_image_max_resid (5 cm)."""
+    rng, n, I = np.random.default_rng(0), 400, np.eye(3)
+    X = np.c_[rng.uniform(-1, 1, n), rng.uniform(-1, 1, n), rng.uniform(2, 25, n)]
+    d = {"Ra": np.repeat(I[None], n, 0), "Rb": np.repeat(I[None], n, 0), "ta": np.zeros((n, 3)), "tb": np.zeros((n, 3)),
+         "XA": X, "XB": X, "na": X[:, :2] / X[:, 2:] + rng.normal(0, 0.003, (n, 2)), "nb": X[:, :2] / X[:, 2:]}
+    r = ra._resid(d, 1.0, I, np.zeros(3), np.ones(n, bool), 1.0)
+    ok, rec = sr._judge(np.eye(4), {"method": "rigid", "inliers": 20, "inlier_frac": 1.0, "resid_cm": r, "spread_m": 5.0}, sr.Opts())
+    assert ok is not None, rec["reason"]

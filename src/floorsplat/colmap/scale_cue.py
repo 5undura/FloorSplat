@@ -200,13 +200,15 @@ def _peak_floor_any_unit(C: np.ndarray, X: np.ndarray, track_len: np.ndarray | N
 
 
 def share_below(C: np.ndarray, X: np.ndarray, track_len: np.ndarray | None, h: float) -> float:
-    """Share of the points clearly (12%) deeper under their nearest camera than h."""
+    """Share of the points clearly (12%) deeper under their nearest camera than h. Points farther than 6 h from every camera
+    do not count: a street seen through the windows of an upper floor lies under the floor without making it a table."""
     if track_len is not None and len(track_len) == len(X):
         X = X[np.asarray(track_len) >= MIN_TRACK]
     if not len(X):
         return 0.0
-    idx, _ = _nearest_cam(X[:, :2], C[:, :2])
-    return float((C[idx, 2] - X[:, 2] > 1.12 * h).mean())
+    idx, d = _nearest_cam(X[:, :2], C[:, :2])
+    near = d < 6 * h
+    return float((C[idx, 2] - X[:, 2] > 1.12 * h)[near].mean()) if near.any() else 0.0
 
 
 def floor_plane(C: np.ndarray, X: np.ndarray, track_len: np.ndarray | None = None) -> dict | None:
