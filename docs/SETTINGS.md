@@ -319,6 +319,7 @@ Merge (stages/merge.py, seams.py). Defaults changed after the 12-01 real videos 
 | `auto_place_layout` | `true` |  | A section whose images match no placed section: guess positions from its local floor plan (walls, seen-empty space, walked path; colmap/layout_place.py) and run the image alignment again from each guess. Images still decide. |
 | `seam_extract_args` | `[]` |  | COLMAP feature / matching options for placing sections only (seam image alignment and auto_place); the sections' own registration keeps register.extract_args / match_args. Empty = those. E.g. LoMa (COLMAP 4.2+, learned, for views that overlap little): ["--FeatureExtraction.type", "LOMA_B"] and ["--FeatureMatching.type", "LOMA_B"] |
 | `seam_match_args` | `[]` |  | set both or neither |
+| `auto_place_dense` | `150` |  | A section that attached to nothing is tried again with this many images per section, evenly over the whole video (a room door is often halfway along a corridor video, where the first try has few images). 0 = off |
 | `auto_place_images` | `60` |  | images sampled per section (a third at each end of the video) |
 
 ## `scale`

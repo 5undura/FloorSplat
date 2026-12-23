@@ -728,6 +728,9 @@ class MergeCfg:
     # views that overlap little): ["--FeatureExtraction.type", "LOMA_B"] and ["--FeatureMatching.type", "LOMA_B"]
     seam_extract_args: list[str] = field(default_factory=list)
     seam_match_args: list[str] = field(default_factory=list)   # set both or neither
+    # A section that attached to nothing is tried again with this many images per section, evenly over the whole video
+    # (a room door is often halfway along a corridor video, where the first try has few images). 0 = off
+    auto_place_dense: int = 150
     auto_place_images: int = 60      # images sampled per section (a third at each end of the video)
 
 

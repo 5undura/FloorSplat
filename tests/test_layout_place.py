@@ -168,3 +168,41 @@ def test_scale_and_turn_of_the_shift_matrix():
     M = lp._sim(90, 2.0, (1, 0), np.array([3.0, 4.0]))
     np.testing.assert_allclose(M[:2, :2] @ [3, 4] + M[:2, 3], [4, 4])
     assert np.cbrt(np.linalg.det(M[:3, :3])) == pytest.approx(2) and math.isclose(M[2, 3], 0)
+
+
+def test_more_images_are_tried_before_the_floor_plan(building, tmp_path, monkeypatch):
+    corridor, room, truth = building
+    models = {Path("corr"): corridor, Path("c2"): corridor, Path("room"): room}
+    monkeypatch.setattr(auto_place.cmodel, "read_model", lambda d: models[Path(d)])
+    src = {n: seam_register.Source(n, Path(n), Path(n)) for n in ("corr", "c2", "room")}
+    given = {n: (np.eye(4), 1.0) for n in src}
+
+    def run(result, **kw):
+        calls = []
+
+        def align(exe, a, b, MA, MB, work, opts, *args, **k):
+            calls.append((opts.select, opts.max_images))
+            if b.name == "c2":                               # second corridor section, on top of the first
+                return np.eye(4), {"inliers": 30, "registered_b": 30, "resid_cm": {"rms": 1.0}}
+            S, n = result(a.name) if opts.select == "even" else (None, 0)
+            return S, {"inliers": n, "registered_b": n, "reason": "no", "resid_cm": {"rms": 1.0}}
+        monkeypatch.setattr(seam_register, "align_pair", align)
+        out = auto_place.place(["corr", "c2", "room"], src, "colmap", tmp_path, seam_register.Opts(max_images=60),
+                               given=given, layout=False, **kw)
+        return out["room"], calls, out["corr"]["matrix"]
+    r, calls, Mc = run(lambda ref: (truth, 80) if ref == "corr" else (None, 0), dense=150)
+    assert r["source"] == "auto_images" and r["search"] == "dense" and r["ref"] == "corr" and ("even", 150) in calls
+    np.testing.assert_allclose(r["matrix"], Mc @ truth, atol=1e-9)
+    away = lp._sim(0, 1, (6.0, 0), np.zeros(2)) @ truth
+    r, _, _ = run(lambda ref: (truth, 80) if ref == "corr" else (away, 60), dense=150)      # two places, both well supported
+    assert r["source"] == "auto_beside"
+    r, _, _ = run(lambda ref: (truth, 80) if ref == "corr" else (away, 25), dense=150)      # the other one is weak
+    assert r["ref"] == "corr"
+    r, calls, _ = run(lambda ref: (truth, 80), dense=0)
+    assert r["source"] == "auto_beside" and all(c[0] == "ends" for c in calls)
+
+
+def test_sample_even():
+    i = seam_register.sample_even(1100, 150)
+    assert i[0] == 0 and i[-1] == 1099 and len(i) == 150 and np.diff(i).max() <= 8
+    assert list(seam_register.sample_even(5, 150)) == [0, 1, 2, 3, 4]

@@ -21,6 +21,9 @@ listed under "Upgrading" in that release.
 ### Changed after the paper runs of 2026-12-23
 - link: an initial alignment on which at least half of the images (50 or more, spread over 1 m) agree may differ from the
   start size by up to 2.5x (was 1.25x). The start size is a guess; a right placement of room3 was refused because of it.
+- Placement without a floor plan: a section that attached to nothing is tried again with 150 images per section
+  (`merge.auto_place_dense`, 0 = off) spread evenly over both videos. The first try samples 60, most of them at the ends of
+  the videos, and misses a door halfway along a corridor. Not yet measured on the real building.
 - Placement from a local floor plan: 4 agreeing images are enough when they land on the candidate itself (0.5 m, 10
   degrees, 15% in size). Before, `merge.seam_image_min` (6) always applied, and a candidate 8 cm off was dropped with 5.
 - export-nav: the floor is the surface seen from above on the walked path, no longer the level with the most splats,

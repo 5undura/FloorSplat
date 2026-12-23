@@ -89,7 +89,8 @@ class Opts:
     max_resid: float = 0.05        # max inlier position residual RMS (m)
     max_change: float = 3.0        # max seam position change from the start placement (m)
     # "near": seam images from the start placement (floor plan). "ends": no start placement (colmap/auto_place.py):
-    # images sampled with extra weight at both ends of each video, all A x B pairs, no start-placement checks
+    # images sampled with extra weight at both ends of each video, all A x B pairs, no start-placement checks.
+    # "even": the same with images spread evenly over both videos (a room door halfway along a corridor)
     select: str = "near"
     min_spread: float = MIN_SPREAD # min inlier camera spread (m); lower for "ends" (overlap is only a few metres)
 
@@ -197,6 +198,11 @@ def sample_ends(n: int, max_n: int, end_frac: float = 0.15) -> np.ndarray:
     mid = np.linspace(0, n - 1, max(1, max_n - 2 * k)).round()
     idx = np.unique(np.concatenate([head, tail, mid]).astype(int))
     return idx
+
+
+def sample_even(n: int, max_n: int) -> np.ndarray:
+    """Indices (capture order 0..n-1), at most max_n, spread evenly over the video."""
+    return np.arange(n) if n <= max_n else np.unique(np.linspace(0, n - 1, max_n).round().astype(int))
 
 
 def all_pairs(na: int, nb: int, k_seq: int = PAIR_K_AA) -> list[tuple[int, int, str]]:
@@ -349,9 +355,10 @@ def align_pair(exe: str | None, a: Source, b: Source, MA: np.ndarray, MB: np.nda
     PA, PB = _apply(MA, CA), _apply(MB, CB)
     FA = RwA[:, :, 2] @ np.asarray(MA, float)[:3, :3].T
     FB = RwB[:, :, 2] @ np.asarray(MB, float)[:3, :3].T
-    ends = opts.select == "ends"
+    ends = opts.select in ("ends", "even")
     if ends:
-        ia, ib, how = sample_ends(len(na), opts.max_images), sample_ends(len(nb), opts.max_images), "ends"
+        pick, how = (sample_ends if opts.select == "ends" else sample_even), opts.select
+        ia, ib = pick(len(na), opts.max_images), pick(len(nb), opts.max_images)
     else:
         ia, ib, how = pick_seam(PA, FA, PB, FB, opts, doors)
     rec.update(how=how, images_a=int(len(ia)), images_b=int(len(ib)))

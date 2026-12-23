@@ -12,11 +12,14 @@ got "sections without placement" at merge as soon as there were two sections.
            alignment of colmap/seam_register.align_pair in "ends" mode: no start placement is trusted, images are
            sampled with extra weight at both ends of each video (where consecutive captures usually overlap) and
            every A x B pair is matched. Placed sections are tried newest first. M_k = M_ref @ S.
-3 layout   A section that attached to nothing: candidate positions from its own local floor plan (colmap/layout_place.py:
+3 dense    A section that attached to nothing: the same with many more images, spread evenly over both videos. Step 2
+           looks at a corridor's middle only every ~50 images, but that is where room doors are. Every placed section
+           is tried; two that put it in different places = not used.
+4 layout   Still nothing: candidate positions from its own local floor plan (colmap/layout_place.py:
            walls, seen-empty space, walked path against everything placed so far), then the image alignment again from
            each candidate, now with only the images that would face each other there. The images decide: no candidate
            confirmed, or two that contradict each other = not placed. Section attached this way = "auto_layout".
-4 fallback A section that attaches to nothing is put beside the others (no overlap) and flagged: the result still
+5 fallback A section that attaches to nothing is put beside the others (no overlap) and flagged: the result still
            opens, and merged/layout.json (no plan: the GUI's "Adjust position in the building" needs one) can fix it.
 """
 from __future__ import annotations
@@ -35,6 +38,7 @@ WORK = "auto_place"
 LAYOUT_TRY = 5           # candidate positions tried per section and search
 LAYOUT_MAX_CHANGE = 1.5  # m: the images must agree with the candidate they started from
 LAYOUT_MIN_IMAGES = 4    # images enough when they land on the candidate itself (paper_e1 12-23: room3 at 0.08 m had 5 of 6)
+DENSE_MIN_IMAGES = 20    # images that must agree in the dense search (more images = more chances for a chance fit)
 RIVAL = 0.5              # another position confirmed by this share of the best one's images = ambiguous
 MIN_SPREAD_ENDS = 0.25   # m: the overlap between two videos is often only a few metres of walking
 
@@ -125,6 +129,36 @@ def _confirms(A: np.ndarray, B: np.ndarray, C: np.ndarray) -> bool:
     return _same_place(A, B, C) and ang <= 10 and 1 / 1.15 <= sa / sb <= 1.15
 
 
+def by_dense(n: str, M0: np.ndarray, src, refs: list, exe: str | None, root: Path, opts: seam_register.Opts, images: int,
+             extract_args=(), match_args=(), log=lambda m: None, guess: bool = False) -> tuple[dict | None, list]:
+    """Image alignment with up to `images` images per section, evenly over both videos. refs: [(name, 4x4, Source)].
+    -> ({"matrix", "ref", "seam"} or None, [{"ref", "reason"}]).
+    Why: paper_e1 (12-23): room3 matched corridor1 on 356 of 538 images in link (up to 150 x 250 images), where the
+    60 sampled here found nothing."""
+    dense = seam_register.Opts(**{**opts.__dict__, "select": "even", "max_images": images,
+                                  "min_images": max(opts.min_images, DENSE_MIN_IMAGES), "min_spread": MIN_SPREAD_ENDS})
+    good, tried = [], []
+    for ref, Mr, sr in refs:
+        S, a = seam_register.align_pair(exe, sr, src, Mr, M0, root / WORK / f"{n}__{ref}_dense", dense, log,
+                                        extract_args, match_args, b_scale_guess=guess)
+        if S is None:
+            tried.append({"ref": ref, "reason": a.get("reason")})
+            log(f"{n}: not attached to {ref} with {images} images: {a.get('reason')}")
+        else:
+            good.append((int(a.get("inliers") or 0), {"matrix": Mr @ S, "ref": ref, "seam": a}))
+    if not good:
+        return None, tried
+    good.sort(key=lambda g: -g[0])
+    C = seam_register.cam_table(cmodel.read_model(src.model_dir))[2]
+    best = good[0]
+    rivals = [g for g in good[1:] if g[0] >= RIVAL * best[0] and not _same_place(g[1]["matrix"], best[1]["matrix"], C)]
+    if rivals:
+        why = "images put it in different places: rooms or corridors look alike"
+        log(f"{n}: {', '.join(g[1]['ref'] for g in [best, *rivals])}: {why}")
+        return None, tried + [{"ref": g[1]["ref"], "reason": why} for g in [best, *rivals]]
+    return best[1], tried
+
+
 def by_layout(n: str, M0: np.ndarray, src, refs: list, exe: str | None, root: Path, opts: seam_register.Opts,
               extract_args=(), match_args=(), log=lambda m: None, guess: bool = False) -> tuple[dict | None, dict]:
     """Candidate positions of section n from local floor plans, each checked by images. refs: [(name, 4x4, Source)].
@@ -191,14 +225,15 @@ def by_layout(n: str, M0: np.ndarray, src, refs: list, exe: str | None, root: Pa
 def place(names: list[str], sources: dict, exe: str | None, root: Path, opts: seam_register.Opts,
           cam_height: float = 1.4, extract_args=(), match_args=(), log=lambda m: None,
           given: dict | None = None, extents: dict | None = None, placed: dict | None = None,
-          anchor: str | None = None, layout: bool = True) -> dict[str, dict]:
+          anchor: str | None = None, layout: bool = True, dense: int = 0) -> dict[str, dict]:
     """{name: {"matrix": 4x4, "source": "auto_images"|"auto_layout"|"auto_frame"|"auto_beside", ...}} for sections with a model.
     sources: {name: seam_register.Source | None}. given: {name: (4x4 frame, m_per_unit)} from walls.detect planes.json
     (same model) used instead of measuring the floor again. extents: {name: (N, 3) splat centres in model coords} so
     sections put side by side do not overlap.
     placed: {name: (4x4, seam_register.Source | None)} sections already placed (by hand or layout.json): references
     to attach to (not returned). With placed, only `anchor` (the project's first section) gets its own frame
-    (auto_frame, it defines the building frame the hand placements were made in); the others attach or go beside."""
+    (auto_frame, it defines the building frame the hand placements were made in); the others attach or go beside.
+    dense: images per section of the second search (0 = off)."""
     placed = {k: v for k, v in (placed or {}).items() if k not in names}
     out: dict[str, dict] = {}
     frames, cams = {}, {}
@@ -250,13 +285,25 @@ def place(names: list[str], sources: dict, exe: str | None, root: Path, opts: se
         else:
             lost[n] = tried
     maybe: dict[str, dict] = {}
-    again = layout and bool(lost)
+    dense = dense if dense > opts.max_images else 0
+    again = (layout or dense > 0) and bool(lost)
     while again:                                 # a section placed this way may be what the next one touches
         again = False
         for n in list(lost):
             M0, frec = frames[n]
             refs = usable_refs()
             if not refs:
+                continue
+            if dense:
+                got, t = by_dense(n, M0, sources[n], refs, exe, root, opts, dense, extract_args, match_args, log,
+                                  guessed(frec))
+                if got is not None:
+                    out[n] = {**got, "source": "auto_images", "search": "dense", "frame": frec, "tried": lost.pop(n) + t}
+                    log(f"{n}: attached to {got['ref']} with more images ({got['seam'].get('inliers')} of "
+                        f"{got['seam'].get('registered_b')})")
+                    again = bool(lost)
+                    continue
+            if not layout:
                 continue
             got, maybe[n] = by_layout(n, M0, sources[n], refs, exe, root, opts, extract_args, match_args, log,
                                       guessed(frec))

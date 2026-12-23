@@ -2261,7 +2261,7 @@ class Merge(Stage):
                                       given=given,
                                       extents={n: _xyz_sample(plys[n]) for n in [*lost, *refs]},
                                       placed=refs or None, anchor=names[0] if refs else None,
-                                      layout=bool(mc0.auto_place_layout))
+                                      layout=bool(mc0.auto_place_layout), dense=int(mc0.auto_place_dense))
             for n, rec in placed.items():
                 layout[n] = rec
                 if rec.get("warning"):
