@@ -78,6 +78,7 @@ RIGID_VOTES = 30           # 3D points of B that must land on their match in A (
 RIGID_IMAGES = 6           # images of B with matches on that similarity
 RIGID_SHARE = 0.5          # share of all A-B matches (with 3D points) that must agree. Real flat (BundleFusion apt0): right
                            # placements 0.69 to 0.99, a mirrored copy of a room 0.32 although 39 points agreed
+RIGID_SPREAD = 0.25        # m, link: matched points must spread at least this (right 0.45 and 0.5, mirrored room 0.18)
 RIGID_RIVAL = 0.5          # another place with this share of the votes = look-alike, not used
 
 
@@ -633,19 +634,25 @@ def _rigid(work: Path, db: Path, img_b: Path, mb: cmodel.Model, nb: list[str], i
     rec["points_b"] = tri_b.num_points
     if S is None:
         return None, rec
+    why = rigid_refusal(rec, opts.min_images)
+    if why:
+        rec["look_alike"] = rec["votes"] >= RIGID_VOTES and rec["rival"] >= RIGID_RIVAL * rec["votes"]
+        return None, {**rec, "reason": why}
+    return S, rec
+
+
+def rigid_refusal(rec: dict, min_images: int = RIGID_IMAGES) -> str | None:
+    """None = the rigid alignment can be used, else why not (also used by link)."""
     why = []
     if rec["votes"] < RIGID_VOTES:
         why.append(f"{rec['votes']} matched points < {RIGID_VOTES}")
-    if rec["images_b"] < min(opts.min_images, RIGID_IMAGES):
-        why.append(f"{rec['images_b']} images < {min(opts.min_images, RIGID_IMAGES)}")
+    if rec["images_b"] < min(min_images, RIGID_IMAGES):
+        why.append(f"{rec['images_b']} images < {min(min_images, RIGID_IMAGES)}")
     if rec["share"] < RIGID_SHARE:
         why.append(f"only {rec['share']:.0%} of the matches agree")
     if rec["rival"] >= RIGID_RIVAL * rec["votes"]:
-        rec["look_alike"] = rec["votes"] >= RIGID_VOTES
-        why.append(f"another place has {rec['rival']} of {rec['votes']} matched points: places look alike")
-    if why:
-        return None, {**rec, "reason": ", ".join(why)}
-    return S, rec
+        why.append(f"another place has {rec['rival']} of {rec['votes']} matched points: places look alike or a section is bent")
+    return ", ".join(why) or None
 
 
 def _fit_side(J: cmodel.Model, tag: str, names: list[str], idx: list[int], Rw: np.ndarray, C: np.ndarray,

@@ -18,9 +18,10 @@ Steps (each leaves its result in the work folder; a rerun continues from the las
              neighbours +-3 (natural name order). Between sections: images near each contact (trusted side
              door_radius, the side being placed room_radius, both thinned) all x all. matches_importer.
  4 init      sections in breadth-first order from the reference: fixed poses of the placed sections near the
-             section's contacts -> point_triangulator -> image_registrator (3 rounds) -> sim3 from the registered
-             images (rotation vote, then least squares with outliers removed). Too few registered images: one retry
-             with broad pairs, else the start placement is kept ("weak").
+             section's contacts -> point_triangulator. The section gets 3D points from its own poses too, and all
+             matches between the two vote for one similarity (rigid_align, 12-23). Too few agree: image_registrator
+             (3 rounds) -> sim3 from the registered images (rotation vote, then least squares with outliers
+             removed). Still not good enough: one retry with broad pairs, else the start placement is kept ("weak").
  5 ba        every image at its placement -> point_triangulator -> bundle_adjuster (intrinsics fixed) ->
              point_triangulator (more points) -> bundle_adjuster.
  6 gauge     the final model is fitted back to the reference section's start placement with its images, then each
@@ -45,9 +46,9 @@ import math
 import numpy as np
 
 from .. import plyio
-from . import database, runner
+from . import database, rigid_align, runner
 from . import model as cm
-from .seam_register import set_camera, thin
+from .seam_register import RIGID_SPREAD, rigid_refusal, set_camera, thin
 
 SEP = "__"          # building image name = <section>__<section image name>
 MIN_TRACK_OBS = 20  # an image counts as registered with at least this many triangulated observations
@@ -760,6 +761,37 @@ def _align_one(n, order, cur, C, S, P0, start, opts, work, col, write_init, matc
     mine = [c for c in C["contacts"] if n in (c["a"], c["b"]) and (c["b"] if c["a"] == n else c["a"]) in placed]
     rec: dict = {"contacts": len(mine), "attempts": []}
     own = poses(S[n].model)
+    rigid_log: list[dict] = rec.setdefault("rigid", [])
+
+    def rigid(w: Path) -> tuple[np.ndarray | None, dict]:
+        """Section n as one rigid piece against w/tri0: (section -> building or None, record in the form of fit_sim3)."""
+        A = cm.read_model(w / "tri0")
+        near_a = {i for i, im in A.images.items() if len(im.pid) and (im.pid >= 0).any()}
+        mine_ids = {i for nm, (i, _) in database.read_images(db).items() if nm.startswith(n + SEP)}
+        use = rigid_align.linked_images(db, near_a, mine_ids)      # only these can vote: no need for the whole section
+        rec = {"reason": "no verified matches with the placed sections"}
+        M = None
+        if use:
+            write_init(w / "init_own", {n: np.eye(4)}, lambda s, nm: bname(s, nm) in use)
+            (w / "tri_own").mkdir(parents=True, exist_ok=True)
+            col("point_triangulator", "--database_path", db, "--image_path", img_all, "--input_path", w / "init_own",
+                "--output_path", w / "tri_own", "--clear_points", "1", *TRI_ARGS)
+            B = cm.read_model(w / "tri_own")
+            C = np.array([im.center for im in B.images.values()])
+            M, rec = rigid_align.align(rigid_align.correspondences(db, A, B), C)
+        why = rec.get("reason") or rigid_refusal(rec)
+        if M is not None and not why:
+            sc = compare(M, start[n])["scale"]
+            lo, hi = opts.strong_scale_range
+            if not lo <= sc <= hi:
+                why = f"scale x{sc} vs start outside {lo}~{hi}"
+            elif rec["spread_m"] < RIGID_SPREAD:
+                why = f"matched points spread {rec['spread_m']} m < {RIGID_SPREAD} m"
+        rigid_log.append({**rec, **({"rejected": why} if why else {})})
+        if why:
+            log(f"{n}: rigid alignment not used ({why}); registering its images one by one")
+            return None, rec
+        return M, {**rec, "method": "rigid", "n": rec["images_b"], "inliers": rec["images_b"]}
 
     def attempt(tag: str, contacts: list[dict] | None) -> tuple[np.ndarray | None, dict | None, int]:
         w = work / f"{'retry_' if retry else ''}align_{n}_{tag}"
@@ -782,6 +814,11 @@ def _align_one(n, order, cur, C, S, P0, start, opts, work, col, write_init, matc
         (w / "tri0").mkdir(parents=True, exist_ok=True)
         col("point_triangulator", "--database_path", db, "--image_path", img_all, "--input_path", w / "init",
             "--output_path", w / "tri0", "--clear_points", "1", *TRI_ARGS)
+        M, f = rigid(w)
+        if M is not None:
+            if not opts.keep_work:
+                shutil.rmtree(w, ignore_errors=True)
+            return M, f, f["inliers"]
         src, best, best_dir = w / "tri0", 0, None
         for k in range(1, 4):
             rd = w / f"reg{k}"
@@ -834,7 +871,7 @@ def _align_one(n, order, cur, C, S, P0, start, opts, work, col, write_init, matc
             match(broad_pairs(n, placed, P0, opts), f"broad_{n}")
             broad_matched = True
         M, f, got = attempt(tag, cts)
-        why = judge_fit(f, M, start[n], opts)
+        why = None if (f or {}).get("method") == "rigid" else judge_fit(f, M, start[n], opts)
         rec["attempts"].append({"tag": tag, "registered": got, "fit": f, "rejected": why,
                                 "vs_start": None if M is None else compare(M, start[n])})
         if why is None:

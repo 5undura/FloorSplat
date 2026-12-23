@@ -31,6 +31,21 @@ MAX_REFINE = 600         # matches used per least squares (evenly picked)
 MAX_ID = 2147483647
 
 
+def linked_images(db: Path, A: set[int], B: set[int]) -> set[str]:
+    """Names of the images in B with verified matches (>= MIN_PAIR) to an image in A."""
+    with closing(sqlite3.connect(str(db))) as c:
+        try:
+            pairs = c.execute("SELECT pair_id FROM two_view_geometries WHERE rows >= ?", (MIN_PAIR,)).fetchall()
+        except sqlite3.OperationalError:                      # no matching was run
+            return set()
+        hit = set()
+        for (pid,) in pairs:
+            i2 = pid % MAX_ID
+            i1 = (pid - i2) // MAX_ID
+            hit |= ({i1} if i1 in B and i2 in A else set()) | ({i2} if i2 in B and i1 in A else set())
+        return {n for i, n in c.execute("SELECT image_id, name FROM images") if i in hit}
+
+
 def correspondences(db: Path, A: cmodel.Model, B: cmodel.Model) -> dict:
     """Verified matches between images of A and of B (image ids of the DB) whose features have 3D points in both."""
     ia, ib = {i: im for i, im in A.images.items() if len(im.pid)}, {i: im for i, im in B.images.items() if len(im.pid)}

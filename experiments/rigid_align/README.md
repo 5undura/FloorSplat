@@ -47,9 +47,28 @@ As in a real project. Rigid way, new limits.
 A mirrored room looks real but fits nowhere, so placing it is always wrong. One of them reached 39 agreeing points, above
 the limit of 30 (the spread check still refused it). That is why at least half of all matches must agree now.
 
+## 3. The first alignment of the link stage
+`trial_link.py`: steps 1 to 4 of link. The start placement of B is 0.5 m, 8 degrees and 10% in size off. Both ways use the
+same matches between images near the contact. Time = triangulation and registration on 2 CPU threads, two runs at once.
+
+| A, B | One by one | Rigid first |
+|---|---|---|
+| 1200, 0 | 3.8 cm, 304 s (second try, broad pairs) | 1.2 cm, 36 s |
+| 0, 5000 | **refused twice, stayed 51 cm off**, 378 s | 0.7 cm, 48 s |
+| 3200, 1000 | 1.0 cm, 122 s | 0.8 cm, 30 s (alone on the machine) |
+| 3800, 2600 | 2.3 cm, 130 s | 2 images matched, too few: one by one ran, same result, 134 s |
+| 1800, 6800 | refused | refused |
+
+- The first run of 3200, 1000 refused a right answer (437 points, 0.9 cm) because the points spread over 0.45 m, under
+  link's limit of 0.5 m for cameras. The limit for matched points is now 0.25 m, as in merge; the table has the new run.
+  The limit was set on these same trials, so they do not test it.
+- 1800, 6800 was refused for a good reason: 595 points agreed on one place and 373 on another, and using the first would
+  have been 40 cm off. The rooms do not look alike here. Section 6800 itself is bent: registered alone, its cameras are 39 cm
+  (median) and up to 1 m off. Two places with many points can therefore mean a bent section, and the message says so now.
+
 ## Limits
 One furnished flat with a lot of texture, one camera, one walk. White corridors and rooms that really look alike have
-far fewer good matches; the share limit of 50% may be too strict there. Three separately registered pairs, four mirrored.
+far fewer good matches; the share limit of 50% may be too strict there. Few pairs: three in part 2 and five in part 3, four mirrored.
 
 ## Repeat
 Needs a COLMAP 4.2 (`COLMAP=<path>`, CPU is enough), `FLAT_WORK=<folder>` with `x/apt0/` = the unpacked `apt0.zip`.
@@ -57,4 +76,4 @@ Needs a COLMAP 4.2 (`COLMAP=<path>`, CPU is enough), `FLAT_WORK=<folder>` with `
 2. Register every 4th colour frame, named `sfm/img/<6 digits>.jpg`, into `sfm/db.db` and a model (feature_extractor with one
    OPENCV camera started at 582.871 px, matches_importer with the next 16 frames and covisible pairs, global_mapper).
 3. `undistort_flat.py <model>`, then `register_section.py 1200:5600 0:1120 ...`
-4. `trial.py 1200 0 even-150` (add `mir` for the mirrored room), 4 to 6 minutes each on 2 threads
+4. `trial.py 1200 0 even-150` (add `mir` for the mirrored room), 4 to 6 minutes each on 2 threads; `trial_link.py 1200 0`

@@ -28,7 +28,8 @@ listed under "Upgrading" in that release.
   for one position and size, instead of attaching images one after another, where a wrong first image bent the whole
   section. On a public flat (experiments/rigid_align) with rooms touching the middle of a video, the old search placed 1 of 6;
   with both changes 3 of 3 separately registered sections were within 1.3 cm and 4 of 4 mirrored rooms were refused. Used
-  by merge with and without a floor plan. The old way still runs when there are too few matches. Not yet run on the
+  by merge with and without a floor plan, and first in the link stage: there one section that had stayed 51 cm off was
+  placed within 0.7 cm, and the first alignment took 30 to 48 s instead of 122 to 378 s where it applied (3 of 5). The old way still runs when there are too few matches. Not yet run on the
   validation building.
 - Placement from a local floor plan: 4 agreeing images are enough when they land on the candidate itself (0.5 m, 10
   degrees, 15% in size). Before, `merge.seam_image_min` (6) always applied, and a candidate 8 cm off was dropped with 5.

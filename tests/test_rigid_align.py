@@ -126,3 +126,36 @@ def test_seam_register_uses_the_rigid_alignment(pair, tmp_path):
         c.execute("DELETE FROM two_view_geometries WHERE rowid > 1")
     S, rec = run(tmp_path / "w2")
     assert S is None and "images <" in rec["reason"] and not rec.get("look_alike")
+
+
+def test_link_uses_the_rigid_alignment_before_registering_images(tmp_path, monkeypatch, pair):
+    """link: enough agreeing matches place the section without image_registrator; the record says which way was used."""
+    import json
+    from test_q_link_joint import TRUE_ROOM, fake_colmap, make_two_sections
+    from floorsplat.stages.base import StageContext
+    from floorsplat.stages.link import Link
+    good = {"votes": 200, "rival": 10, "images_b": 9, "images_a": 5, "share": 0.9, "spread_m": 1.2, "matches": 400}
+    for k, (rec, want) in enumerate([(good, "rigid"), ({**good, "share": 0.3}, None), ({**good, "spread_m": 0.1}, None)]):
+        pr = make_two_sections(tmp_path / f"p{k}")
+        calls = []
+        monkeypatch.setattr("floorsplat.colmap.runner.run", fake_colmap(pr, calls))
+        monkeypatch.setattr(ra, "linked_images", lambda db, A, B: {"room__x"})
+        monkeypatch.setattr(ra, "correspondences", lambda *a: {})
+        monkeypatch.setattr(ra, "align", lambda *a, rec=rec, **kw: (TRUE_ROOM.copy(), dict(rec)))
+        assert Link().run(StageContext(pr, None, None, lambda m: None)).ok
+        IA = json.loads((pr.link / "init_align.json").read_text())["room"]
+        assert ("image_registrator" in calls) == (want is None) and IA["fit"].get("method") == want
+        assert bool(IA["rigid"][0].get("rejected")) == (want is None)
+        M = np.array(json.loads(pr.link_json.read_text())["sections"]["room"]["matrix_4x4"])
+        assert np.allclose(M, TRUE_ROOM, atol=1e-5)
+
+
+def test_linked_images(pair, tmp_path):
+    A, B, _, _ = pair
+    db = _db(tmp_path / "db.db", A, B)
+    with sqlite3.connect(db) as c:
+        c.execute("CREATE TABLE images (image_id INTEGER, name TEXT)")
+        c.executemany("INSERT INTO images VALUES (?,?)", [(i, f"{t}{i}") for t, m in (("a", A), ("b", B)) for i in m.images])
+    got = ra.linked_images(db, set(A.images), set(B.images))
+    assert got and all(n.startswith("b") for n in got)
+    assert not ra.linked_images(db, set(), set(B.images))
