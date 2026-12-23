@@ -241,3 +241,26 @@ def test_run_stops_early_when_a_section_has_no_room_on_the_plan(tmp_path, capsys
     pr.layout_json.unlink()
     pr.plan_json.unlink()
     assert cli.unplaceable_sections(pr, todo) == []                           # no plan: placed from images
+
+
+def test_seam_features_apply_to_placement_only_and_need_trust():
+    from floorsplat import config, trust
+    from floorsplat.stages.merge import seam_args
+    cfg = config.ProjectConfig(sections=[])
+    cfg.register.extract_args, cfg.register.match_args = ["--r", "1"], ["--m", "1"]
+    assert seam_args(cfg) == (["--r", "1"], ["--m", "1"])                      # default: as registration
+    cfg.merge.seam_extract_args = ["--FeatureExtraction.type", "LOMA_B"]
+    cfg.merge.seam_match_args = ["--FeatureMatching.type", "LOMA_L"]
+    assert seam_args(cfg) == (cfg.merge.seam_extract_args, cfg.merge.seam_match_args)
+    assert cfg.register.extract_args == ["--r", "1"]
+    assert ("merge", "seam_extract_args") in trust.ARG_FIELDS and ("merge", "seam_match_args") in trust.ARG_FIELDS
+
+
+@pytest.mark.parametrize("merge", ["{seam_extract_args: [--a, b]}", "{seam_match_args: [--a, b]}",
+                                   "{seam_extract_args: x, seam_match_args: y}"])
+def test_seam_features_are_set_as_a_pair(tmp_path, merge):
+    from floorsplat import config
+    f = tmp_path / "project.yaml"
+    f.write_text(f"sections:\n  - {{name: a, video: a.mp4}}\nmerge: {merge}\n", encoding="utf-8")
+    with pytest.raises(config.ConfigError, match="seam_extract_args"):
+        config.load(f)

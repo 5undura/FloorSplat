@@ -723,6 +723,11 @@ class MergeCfg:
     # A section whose images match no placed section: guess positions from its local floor plan (walls, seen-empty space,
     # walked path; colmap/layout_place.py) and run the image alignment again from each guess. Images still decide.
     auto_place_layout: bool = True
+    # COLMAP feature / matching options for placing sections only (seam image alignment and auto_place); the sections'
+    # own registration keeps register.extract_args / match_args. Empty = those. E.g. LoMa (COLMAP 4.2+, learned, for
+    # views that overlap little): ["--FeatureExtraction.type", "LOMA_B"] and ["--FeatureMatching.type", "LOMA_B"]
+    seam_extract_args: list[str] = field(default_factory=list)
+    seam_match_args: list[str] = field(default_factory=list)   # set both or neither
     auto_place_images: int = 60      # images sampled per section (a third at each end of the video)
 
 
@@ -1061,6 +1066,11 @@ def parse(data: dict) -> ProjectConfig:
         v = getattr(cfg.register, k)
         if not isinstance(v, list) or not all(isinstance(a, (str, int, float)) for a in v):
             raise ConfigError(f"register.{k}: list of options and values in order (e.g. [\"--option\", \"value\"])")
+    sa = (cfg.merge.seam_extract_args, cfg.merge.seam_match_args)
+    if not all(isinstance(v, list) and all(isinstance(a, (str, int, float)) for a in v) for v in sa) \
+            or bool(sa[0]) != bool(sa[1]):
+        raise ConfigError("merge.seam_extract_args / seam_match_args: lists of options and values in order, set both or "
+                          "neither (features of one type cannot be matched as another)")
     lb = cfg.register
     if not isinstance(lb.lingbot_args, list) or not all(isinstance(a, (str, int, float)) for a in lb.lingbot_args) \
             or not (lb.lingbot_compile is None or isinstance(lb.lingbot_compile, bool)) \

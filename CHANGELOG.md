@@ -22,6 +22,10 @@ listed under "Upgrading" in that release.
 - `floorsplat run` on a project with a floor plan stops at once when a section has no route, no captured room and no
   placement by hand. Before, merge reported it after every section had been trained.
 
+### Added: other image features for placing sections
+- `merge.seam_extract_args` / `merge.seam_match_args`: COLMAP options used only when sections are placed by images, for
+  example the learned LoMa features of COLMAP 4.2 for views that overlap little. Default: as before.
+
 ### Added: robot floor map
 - `floorsplat export-nav <project>` writes a 2D occupancy grid of the building for ROS 2 Nav2 (`nav/nav_map.pgm`,
   `nav_map.yaml`, a preview PNG). Obstacles are found from accumulated optical depth, so semi-transparent walls count.

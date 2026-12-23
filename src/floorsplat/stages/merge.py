@@ -720,6 +720,13 @@ def room_hint_section(pr, sec, paths, plan, log=lambda m: None,
     return M, rec
 
 
+def seam_args(cfg) -> tuple[list, list]:
+    """COLMAP feature and matching options for the images that place a section: merge.seam_*_args, else register's."""
+    if cfg.merge.seam_extract_args:
+        return cfg.merge.seam_extract_args, cfg.merge.seam_match_args
+    return cfg.register.extract_args, cfg.register.match_args
+
+
 class _Points:
     """Lightweight point set for door_points (avoids reading the whole PLY)."""
 
@@ -890,7 +897,7 @@ def image_seams(names: list[str], secmap: dict, layout: dict, plan, cfg, root: P
         for _, m in cand[:2]:
             S, rec = seam_register.align_pair(cfg.tools.colmap, srcs[m], srcs[n], layout[m]["matrix"], layout[n]["matrix"],
                                               root / seam_register.SEAM_DIR / f"{n}__{m}", opts, log,
-                                              cfg.register.extract_args, cfg.register.match_args, doors)
+                                              *seam_args(cfg), doors)
             if S is not None and plan is not None:
                 why = _seam_leaves_room(n, cams[n], layout[n], layout[m]["matrix"] @ S, plan)
                 if why:
@@ -2250,8 +2257,8 @@ class Merge(Stage):
                 if g is not None:
                     given[n] = g
             placed = auto_place.place(lost, srcs, pr.cfg.tools.colmap, pr.merged, opts,
-                                      pr.cfg.register.route_free_camera_height, pr.cfg.register.extract_args,
-                                      pr.cfg.register.match_args, ctx.log, given=given,
+                                      pr.cfg.register.route_free_camera_height, *seam_args(pr.cfg), ctx.log,
+                                      given=given,
                                       extents={n: _xyz_sample(plys[n]) for n in [*lost, *refs]},
                                       placed=refs or None, anchor=names[0] if refs else None,
                                       layout=bool(mc0.auto_place_layout))

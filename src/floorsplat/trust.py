@@ -23,6 +23,7 @@ TOOL_FIELDS = ("colmap", "brush", "lichtfeld", "python", "lingbot_python", "ling
 # argument lists passed to those programs: they can swap what is loaded (lingbot_args "--checkpoint other.pt" comes
 # after FloorSplat's own, and argparse keeps the last one), so they are part of what the user confirms (review)
 ARG_FIELDS = (("register", "extract_args"), ("register", "match_args"), ("register", "mapper_args"),
+              ("merge", "seam_extract_args"), ("merge", "seam_match_args"),
               ("register", "lingbot_args"), ("train", "extra_args"), ("train", "lichtfeld_template"),
               ("joint", "extra_args"), ("train", "lichtfeld_overrides"), ("register", "vocab_tree"))
 # (lichtfeld_overrides goes into LichtFeld's training config, vocab_tree can be a URL COLMAP downloads: 12-17 review)
