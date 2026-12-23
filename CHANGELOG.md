@@ -28,6 +28,9 @@ listed under "Upgrading" in that release.
 - Placement without a floor plan: a section that attached to nothing is tried again with 150 images per section
   (`merge.auto_place_dense`, 0 = off) spread evenly over both videos. The first try samples 60, most of them at the ends of
   the videos, and misses a door halfway along a corridor.
+- New setting `fill.wall_solid` (off): a closed opaque layer 5 cm behind every fitted wall, floor and ceiling, in the colours that
+  shine through the trained wall, so the picture hardly changes. In made-up rooms wall opacity went from 0.86 to 0.996 without
+  training, for 0.2 to 0.4 dB (experiments/solid_wall). Not yet run on a real building.
 - Needs `opencv-python` 4.13 or later (was 4.8). 4.10 and 4.12 read HD video with slightly wrong colors (up to 33 of 255 on saturated
   patches) and HDR (HLG) phone video washed out; 4.13 and later get both right. extract now tries which one is installed
   and says so. Frames already extracted keep their colors until `--rerun extract`.

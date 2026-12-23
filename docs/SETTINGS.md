@@ -248,6 +248,7 @@ Automatic post-training cleanup (all sections, after snap, before repair). stage
 | `wall_refit_splats` | `false` |  | Refit walls left at their floor plan position (too few SfM points to fit) from training splats and include them as backdrop targets (12-07 J2 fill09: only 3 fitted planes, 0 discs even at threshold 0.9). Peak of normal-direction distance of small splats within ±wall_refit_band m of the floor plan plane = real plane. Off by default (experimental) |
 | `wall_refit_band` | `0.5` |  | see `wall_refit_splats` |
 | `wall_floor_ceiling` | `true` |  | fitted: same discs on fitted floor·ceiling planes too (floor·ceiling hole backdrop (floor plan height) kept) |
+| `wall_solid` | `false` |  | fitted: instead of those discs, one closed opaque layer 5 cm behind every fitted plane, coloured with what shines through the wall (fillcore/solid_wall.py). Walls get opaque without training. Made-up rooms only (12-24 experiments/solid_wall: wall opacity 0.86 -> 0.997, held-out PSNR -0.2 to -0.4 dB), so off |
 
 ## `finetune`
 

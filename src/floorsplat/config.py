@@ -430,6 +430,10 @@ class FillCfg:
     wall_refit_band: float = 0.5
     # fitted: same discs on fitted floor·ceiling planes too (floor·ceiling hole backdrop (floor plan height) kept)
     wall_floor_ceiling: bool = True
+    # fitted: instead of those discs, one closed opaque layer 5 cm behind every fitted plane, coloured with what shines
+    # through the wall (fillcore/solid_wall.py). Walls get opaque without training. Made-up rooms only (12-24
+    # experiments/solid_wall: wall opacity 0.86 -> 0.997, held-out PSNR -0.2 to -0.4 dB), so off
+    wall_solid: bool = False
 
 
 FILL_WALLS = ("off", "fitted", "legacy")

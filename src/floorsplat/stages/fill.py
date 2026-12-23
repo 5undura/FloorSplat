@@ -14,7 +14,7 @@ gaps).
   (fillcore/wall_backdrop.py). Only for plan-coords sections whose planes.json came from the current model, else
   logged and treated as off. Test: fill.wall_judge (default novel = training + novel-view rays, 12-04
   experiments/seethrough). With fill.wall_floor_ceiling, the same discs also go on fitted floor/ceiling planes
-  (floor/ceiling hole backdrop unchanged).
+  (floor/ceiling hole backdrop unchanged). fill.wall_solid: a closed layer instead (fillcore/solid_wall.py).
 - Output = all training splats + selected backdrop (training PLY property order and comments kept).
 - The seed sparse fill (fill_section step 6, for retraining) is not built in this stage.
 """
@@ -127,7 +127,11 @@ def make_fill(train: plyio.GaussianPly, model: Path, image_dir: Path, plan: sche
         m = cmodel.read_model(model)
         opts = dict(wall_opts or {})
         ids = wall_ids if wall_ids is not None else [p.id for p in wall_planes if p.kind in opts.get("kinds", ("wall",))]
-        wback, winfo = wb.wall_backdrop(train, wall_planes, ids, m, image_dir, log=log, exclude_names=exclude, **opts)
+        if opts.pop("solid", False):
+            from ..fillcore.solid_wall import solid_wall
+            wback, winfo = solid_wall(train, wall_planes, ids, m, image_dir, log=log, exclude_names=exclude)
+        else:
+            wback, winfo = wb.wall_backdrop(train, wall_planes, ids, m, image_dir, log=log, exclude_names=exclude, **opts)
         parts.append(wback.data)
         info["wall_backdrop"] = winfo
         info["added"] += int(wback.n)
@@ -306,7 +310,7 @@ class Fill(Stage):
                                   wall_planes=wall_planes, wall_ids=wall_ids,
                                   wall_opts=dict(behind=fc.wall_behind, spacing=fc.wall_spacing,
                                                  min_cover=fc.wall_min_cover, judge=fc.wall_judge,
-                                                 novel_frac=fc.wall_novel_frac,
+                                                 novel_frac=fc.wall_novel_frac, solid=fc.wall_solid,
                                                  kinds=("wall", "floor", "ceiling") if fc.wall_floor_ceiling
                                                  else ("wall",)))
         except plyio.PlyError as e:
