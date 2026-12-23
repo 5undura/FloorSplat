@@ -642,7 +642,7 @@ def _ceiling(X, C, tl, floor_z, meas, cam_h, o: DetectOpts) -> tuple[float | Non
 def detect_planes(m: cmodel.Model, cam_height: float = 1.4, opts: DetectOpts | None = None,
                   log=lambda s: None) -> tuple[list[Plane], dict]:
     """COLMAP model (any unit/orientation) -> (planes in model coords, report)."""
-    from ..colmap.scale_cue import measure_floor
+    from ..colmap.scale_cue import measure_floor_checked
     o = opts or DetectOpts()
     rep: dict = {"room": ROOM}
     if len(m.images) < 5 or len(m.points) < 50:
@@ -659,7 +659,7 @@ def detect_planes(m: cmodel.Model, cam_height: float = 1.4, opts: DetectOpts | N
     pts = list(m.points.values())
     X_all = apply(F, np.array([p.xyz for p in pts]))
     tl = np.array([len(p.track) for p in pts])
-    meas = measure_floor(C, X_all, tl, cam_height)
+    meas = measure_floor_checked(C, X_all, tl, cam_height)
     if meas.get("ok"):                   # level from the floor itself (camera up can be off by a degree or two)
         Q, tilt = _floor_tilt(X_all, C, tl, float(meas["floor_z"]), o)
         rep["floor_tilt_deg"] = round(tilt, 3)
@@ -670,9 +670,9 @@ def detect_planes(m: cmodel.Model, cam_height: float = 1.4, opts: DetectOpts | N
             rep["frame_4x4"] = F.tolist()
             C = apply(F, np.array([im.center for im in ims]))
             X_all = apply(F, np.array([p.xyz for p in pts]))
-            meas = measure_floor(C, X_all, tl, cam_height)
+            meas = measure_floor_checked(C, X_all, tl, cam_height)
     rep["floor"] = {k: (round(v, 4) if isinstance(v, float) else v) for k, v in meas.items()
-                    if k in ("ok", "floor_z", "ceiling_z", "cam_height", "reason", "n_floor")}
+                    if k in ("ok", "floor_z", "ceiling_z", "cam_height", "reason", "n_floor", "from")}
     if frec.get("scale_from") != "camera height" or not meas.get("ok"):
         rep["reason"] = "no floor found: unit unknown, nothing detected"
         return [], rep

@@ -318,6 +318,10 @@ def room_hint(C: np.ndarray, R_wc: np.ndarray, X: np.ndarray, plan, ids: list[st
             s = h_cam / float(meas["cam_height"])
             floor = float(meas["floor_z"])
             rec["scale_from"] = f"camera height {meas['cam_height']:.3f} (model units) = {h_cam} m"
+        elif meas.get("unit_guess_from") == "lowest points":
+            s = float(meas["unit_guess"])
+            floor = float(np.median(Cl[:, 2])) - h_cam / s
+            rec["scale_from"] = f"camera height above the lowest points ({meas.get('reason', '')})"
         else:
             s, floor = 1.0, float(np.median(Cl[:, 2])) - h_cam
             rec["scale_from"] = f"camera height not measured ({meas.get('reason', '')}), assuming 1 unit = 1 m"

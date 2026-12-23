@@ -32,6 +32,12 @@ CHUNKS = 6
 PEAK_FRAC = 0.5
 PROMINENCE = 3.0         # peak / local background
 OUTLIER_SIGMA = 2.5
+MAX_BELOW = 0.12         # a floor with more of the points under it is a table (right floors up to 0.08, tables from 0.18)
+PLANE_TILT = 6.0         # deg, floor_plane: tilt left after leveling
+PLANE_BELOW = 0.03       # floor_plane: at most this share of the points under the floor (stray points)
+PLANE_SUPPORT = 0.03     # floor_plane: (points on it - under it) / all points. Rooms without floor points: up to 0.024
+PLANE_FREE = 0.5         # or, from PLANE_GUESS on, this share of its points with no wall above them (without floor: up to 0.33)
+PLANE_GUESS = 0.008
 # outside this, treated as a bad measurement and unused (real evacuation-map estimates were off by up to 0.5x)
 K_MIN, K_MAX = 0.25, 4.0
 
@@ -150,7 +156,7 @@ def _miss(out, s0, h_guess):
     return abs(math.log(out["cam_height"] * s0 / h_guess))
 
 
-def measure_floor_any_unit(C: np.ndarray, X: np.ndarray, track_len: np.ndarray | None = None,
+def _peak_floor_any_unit(C: np.ndarray, X: np.ndarray, track_len: np.ndarray | None = None,
                            h_guess: float = 1.4) -> dict:
     """measure_floor for models in arbitrary units (no floor plan fit): the search works in metres (2 cm bins, 8 m
     radius, floor 0.3-4x the assumed camera height below), so measure on a copy scaled by a unit guess and scale the
@@ -191,6 +197,101 @@ def measure_floor_any_unit(C: np.ndarray, X: np.ndarray, track_len: np.ndarray |
         best = o
     best["unit_guess_tried"] = [[n, round(s, 6)] for n, s in guesses]
     return best
+
+
+def share_below(C: np.ndarray, X: np.ndarray, track_len: np.ndarray | None, h: float) -> float:
+    """Share of the points clearly (12%) deeper under their nearest camera than h."""
+    if track_len is not None and len(track_len) == len(X):
+        X = X[np.asarray(track_len) >= MIN_TRACK]
+    if not len(X):
+        return 0.0
+    idx, _ = _nearest_cam(X[:, :2], C[:, :2])
+    return float((C[idx, 2] - X[:, 2] > 1.12 * h).mean())
+
+
+def floor_plane(C: np.ndarray, X: np.ndarray, track_len: np.ndarray | None = None) -> dict | None:
+    """The lowest strong plane within PLANE_TILT of horizontal, in any unit. A handheld camera goes up and down, which
+    smears a floor measured against each camera's own height, and furniture then makes the stronger peak; the floor
+    itself stays flat. -> {"cam_height", "floor_z" (under the median camera), "support", "tilt_deg"} or None."""
+    if track_len is not None and len(track_len) == len(X):
+        X = X[np.asarray(track_len) >= MIN_TRACK]
+    if len(C) < 5 or len(X) < 50:
+        return None
+    c = np.median(C, 0)
+    deep = float(c[2] - np.quantile(X[:, 2], 0.02))            # nearly the floor already: sets the unit
+    if deep <= 0:
+        return None
+    X = X[_nearest_cam(X[:, :2], C[:, :2])[1] < 6 * deep]
+    if len(X) < 50:
+        return None
+    if len(X) > 20000:
+        X = X[np.random.default_rng(0).choice(len(X), 20000, replace=False)]
+    Y, K, b = X - c, C - c, deep / 70
+
+    def depth(P, tx, ty):
+        return P[:, 0] * tx + P[:, 1] * ty - P[:, 2]
+
+    def judge(tx, ty):
+        """(points on the plane - points under it, depth) of the best depth for this tilt."""
+        h = depth(Y, tx, ty)
+        n = np.bincount((h[(h > 0.5 * deep) & (h < 1.5 * deep)] / b).astype(int), minlength=8)
+        on = np.convolve(n, [1, 1, 1], "same")
+        under = np.r_[np.cumsum(n[::-1])[::-1][3:], np.zeros(3)] + (h >= 1.5 * deep).sum()
+        v = np.where(under <= PLANE_BELOW * len(Y), on - under, -1.0)
+        k = int(v.argmax())
+        return float(v[k]), (k + 0.5) * b, tx, ty
+    grid = np.tan(np.radians(np.arange(-PLANE_TILT, PLANE_TILT + 0.1, 1.5)))
+    best = max((judge(x, y) for x in grid for y in grid), key=lambda r: r[0])
+    for step in (0.75, 0.3):
+        d = np.tan(np.radians(step))
+        best = max([best] + [judge(best[2] + i * d, best[3] + k * d) for i in (-1, 0, 1) for k in (-1, 0, 1)], key=lambda r: r[0])
+    v, h0, tx, ty = best
+    if v <= 0:
+        return None
+    h = depth(Y, tx, ty)
+    on = np.abs(h - h0) < 2 * b
+    # the lower edge of the walls is as flat as a floor, but has the wall above it
+    cell = np.floor(Y[:, :2] / (deep / 14)).astype(np.int64) @ np.array([1, 1 << 24])
+    above = (h < h0 - 4 * b) & (h > 0.3 * h0)
+    free = float((~np.isin(cell[on], cell[above])).mean())
+    cam_h = float(np.median(h[np.abs(h - h0) < 2 * b]) - np.median(depth(K, tx, ty)))
+    return {"cam_height": cam_h, "floor_z": float(c[2]) - cam_h, "support": v / len(Y), "free": free,
+            "tilt_deg": round(math.degrees(math.hypot(tx, ty)), 2)}
+
+
+def measure_floor_any_unit(C: np.ndarray, X: np.ndarray, track_len: np.ndarray | None = None,
+                           h_guess: float = 1.4) -> dict:
+    """Floor of a model in arbitrary units: _peak_floor_any_unit, unless it finds no floor or a good part of the points
+    lies under what it found (a table): then floor_plane, if there is one ("from": "floor plane").
+    Public flat with sensor depth (experiments/floor_size, 12-24): peaks alone were within 10% in 12 of 31 stretches."""
+    return _checked(_peak_floor_any_unit(C, X, track_len, h_guess), C, X, track_len, h_guess)
+
+
+def measure_floor_checked(C: np.ndarray, X: np.ndarray, track_len: np.ndarray | None = None,
+                          h_guess: float = 1.4) -> dict:
+    """measure_floor (model already in metres) with the same check and fallback as measure_floor_any_unit."""
+    return _checked(measure_floor(C, X, track_len, h_guess), C, X, track_len, h_guess)
+
+
+def _checked(out: dict, C, X, track_len, h_guess: float) -> dict:
+    C, X = np.asarray(C, float), np.asarray(X, float)
+    if out.get("ok"):
+        out["share_below"] = round(share_below(C, X, track_len, out["cam_height"]), 3)
+        if out["share_below"] <= MAX_BELOW:
+            return out
+    p = floor_plane(C, X, track_len)
+    if p is None or p["support"] < PLANE_GUESS or p["cam_height"] <= 0:
+        return out
+    if p["support"] < PLANE_SUPPORT and p["free"] < PLANE_FREE:
+        # maybe only the lower edge of the walls: no floor, but a far better size guess than the camera step
+        why = out.get("reason") or f"{out['share_below']:.0%} of the points lie under the strongest level"
+        return {"ok": False, "n_points": int(len(X)), "reason": f"floor not clear: {why}",
+                "unit_guess": h_guess / p["cam_height"], "unit_guess_from": "lowest points"}
+    return {"ok": True, "n_points": int(len(X)), "from": "floor plane", "floor_z": p["floor_z"], "cam_height": p["cam_height"],
+            "cam_height_chunks": [], "spread_rel": 0.1, "ceiling_z": None, "room_height": None,
+            "unit_guess": h_guess / p["cam_height"], "unit_guess_from": "floor plane",
+            "plane": {"support": round(p["support"], 4), "tilt_deg": p["tilt_deg"], "free": round(p["free"], 3)},
+            "peak": {"cam_height": out.get("cam_height"), "share_below": out.get("share_below"), "reason": out.get("reason")}}
 
 
 def measure_model(model, h_guess: float = 1.4) -> dict:

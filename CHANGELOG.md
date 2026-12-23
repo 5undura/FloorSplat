@@ -24,6 +24,10 @@ listed under "Upgrading" in that release.
 - Placement without a floor plan: a section that attached to nothing is tried again with 150 images per section
   (`merge.auto_place_dense`, 0 = off) spread evenly over both videos. The first try samples 60, most of them at the ends of
   the videos, and misses a door halfway along a corridor.
+- Size without a measured length: the floor is now also found in handheld videos of furnished rooms. When the old search finds
+  no floor, or finds a table (12% or more of the points under it), the lowest flat plane is used. On 31 stretches of a public
+  flat with sensor depth the size was within 10% in 26, before in 12, and the worst error went from 3.2 to 1.16 times
+  (experiments/floor_size). Floors that were already found are unchanged. A mirror-like floor still misleads both.
 - Merge with a floor plan and captured rooms: sections are joined by their images first, as without a plan, and the joined group
   is then placed on the plan with all its captured rooms at once (`merge.room_hint_images_first`, on). Before, every section was
   placed alone in its room, which left the validation building metres and 90 to 180 degrees off. In 28 simulated runs the group

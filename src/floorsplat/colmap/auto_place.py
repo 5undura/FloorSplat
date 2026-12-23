@@ -72,7 +72,8 @@ def section_frame(m: cmodel.Model, cam_height: float = 1.4) -> tuple[np.ndarray,
     else:
         s = meas.get("unit_guess", 1.0)                         # FALLBACK_STEP m per camera step
         floor = float(np.median(Cl[:, 2])) - cam_height / s
-        rec.update(scale_from=f"camera step (no floor: {meas.get('reason', '-')})")
+        how = "none measured, size from the lowest points" if meas.get("unit_guess_from") == "lowest points" else "camera step"
+        rec.update(scale_from=f"{how} (no floor: {meas.get('reason', '-')})")
     M = np.eye(4)
     M[:3, :3] = s * Q
     c = s * np.median(Cl, 0)
