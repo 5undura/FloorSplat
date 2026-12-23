@@ -24,6 +24,9 @@ listed under "Upgrading" in that release.
 - Placement without a floor plan: a section that attached to nothing is tried again with 150 images per section
   (`merge.auto_place_dense`, 0 = off) spread evenly over both videos. The first try samples 60, most of them at the ends of
   the videos, and misses a door halfway along a corridor.
+- Needs `opencv-python` 4.13 or later (was 4.8). 4.10 and 4.12 read HD video with slightly wrong colors (up to 33 of 255 on saturated
+  patches) and HDR (HLG) phone video washed out; 4.13 and later get both right. extract now tries which one is installed
+  and says so. Frames already extracted keep their colors until `--rerun extract`.
 - link and the seam and loop repairs: bundle adjustment on Ceres stops once an iteration lowers the cost by less than a millionth.
   COLMAP's default never stops for that reason. On a public flat (2,140 images, CPU) it took 103 s instead of 235 s, or 176 s
   instead of 967 s from a bad start, with the same error against the sensor (experiments/ba_stop). Not yet timed on a building.

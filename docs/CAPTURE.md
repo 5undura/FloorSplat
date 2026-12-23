@@ -84,8 +84,8 @@ read; after `floorsplat run <project> --until extract`, look at a few images in 
 - **Codec**: H.264 ("Most Compatible" on iPhone) is the safe choice. H.265 / HEVC often does not play in the web
   UI's video preview (the browser cannot decode it; the timeline still works). Whether extraction decodes it depends
   on the OpenCV build: untested.
-- **Rotation**: FloorSplat does not read the rotation tag itself; it uses the frames as OpenCV returns them. Untested:
-  check that the extracted frames are upright. Keep one orientation for the whole clip.
+- **Rotation**: FloorSplat does not read the rotation tag itself; it uses the frames as OpenCV returns them. A
+  test clip with a 90 degree tag came out upright; no phone clip was tried, so check that the extracted frames are upright. Keep one orientation for the whole clip.
 - **Frame rate**: new extractions record each kept frame's timestamp from the video (frames/done.json `times_s`),
   and route priors use it, so variable frame rate (common on phones) no longer shifts route checkpoint times.
   Frames extracted by an older version keep frame number / nominal fps until `--rerun extract`. Frame thinning
@@ -93,6 +93,7 @@ read; after `floorsplat run <project> --until extract`, look at a few images in 
   over 1000 fps) is refused; re-save it at constant frame rate. Use a fixed frame rate if the camera app offers it.
 - **Stabilization**: see above (cropping / warping modes off if possible). The effect of phone stabilization on
   registration is untested.
-- **HDR**: FloorSplat does no HDR conversion (no tone mapping). When ffprobe is installed, extract warns about HLG
-  or PQ (HDR10) video: its colors can look washed out. Film SDR (turn HDR / Dolby Vision video off), or convert to
-  SDR first. HDR clips are otherwise untested.
+- **HDR**: film SDR (iPhone: Settings > Camera > Record Video > HDR Video off). HLG video, which iPhones record with HDR on, is
+  turned into SDR colors by OpenCV 4.13 and later while reading, but lamps and windows brighter than white are cut off.
+  Older OpenCV gives washed-out colors. When ffprobe is installed, extract says which of the two applies. PQ (HDR10)
+  is not tested. Checked on made-up clips, not on a phone's own file.

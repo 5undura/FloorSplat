@@ -22,7 +22,7 @@ classifiers = [
 dependencies = [
   "numpy>=1.24",
   "pyyaml>=6.0",
-  "opencv-python>=4.8",
+  "opencv-python>=4.13",        # older ones read HD video with slightly wrong colors and HDR video washed out
   "scipy>=1.10",                # fill, merge and link use it on the default path
 ]
 

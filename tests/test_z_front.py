@@ -95,6 +95,17 @@ def test_hdr_note(tmp_path):
     assert "HDR video (HLG)" in hdr_note(v, shutil.which("ffprobe"))
 
 
+def test_this_opencv_reads_hlg_as_sdr(monkeypatch):
+    """12-24: OpenCV 4.12 and older gave iPhone HDR video washed out, hence opencv-python>=4.13. Runs on every CI system:
+    the Windows wheel has its own FFmpeg."""
+    from floorsplat import videoprobe as vp
+    assert vp.reads_hlg() is True
+    monkeypatch.setattr(vp, "color_transfer", lambda *a: "arib-std-b67")
+    assert vp.hdr_note("v.mov") == vp.HLG_CONVERTED
+    monkeypatch.setattr(vp, "reads_hlg", lambda: False)
+    assert "washed out" in vp.hdr_note("v.mov") and "4.13" in vp.hdr_note("v.mov")
+
+
 def test_hdr_note_from_ffprobe_output(tmp_path, monkeypatch):
     """Parser and warning without depending on how an ffmpeg build tags test videos."""
     import subprocess as sp
