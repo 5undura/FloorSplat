@@ -13,6 +13,7 @@ from pathlib import Path
 
 from . import __version__
 from . import config as config_mod
+from . import schemas
 from .project import Project
 from .stages.base import all_stages, run_all, status
 from .colmap import runner
@@ -712,6 +713,13 @@ def cmd_run(a) -> int:
             print("  -> " + hint)
         print(f"  then `floorsplat check {shell_path(a.folder)}`")
         return 2
+    lost = unplaceable_sections(p, todo)
+    if lost:
+        print(f"cannot run: merge would stop after all the section work: no room chosen for {', '.join(lost)}")
+        print("  -> this project has a floor plan, so each video needs its room: GUI \"Which room is this video?\", or "
+              "rooms: [<room id>] under the section in project.yaml")
+        print(f"  or work on the sections only: `floorsplat run {shell_path(a.folder)} --until finetune`")
+        return 2
     if getattr(a, "rerun", None) is None:
         from . import preflight
         est = preflight.estimate(p, todo)
@@ -759,6 +767,33 @@ def missing_inputs(p: Project, todo: list[tuple[str, str]]) -> list[str]:
                 out.append(f"photo folder of {name} not found ({sec.images})")
         elif not (sec.video and Path(sec.video).is_file()):
             out.append(f"video of {name} not found ({sec.video or 'video: not set'})")
+    return out
+
+
+def unplaceable_sections(p: Project, todo: list[tuple[str, str]]) -> list[str]:
+    """Sections merge could not place on the floor plan: no route on the plan, no captured room, no placement by hand.
+    Checked before the start because merge only finds out after every section is done (12-22: a day of work)."""
+    from . import scope
+    from .stages.diagnose import paths_in_plan_coords
+    from .stages.merge import RECOMPUTED
+    secs = list(p.sections())
+    if "merge" not in {st for _, st in todo} or not p.has_space or len(secs) < 2:
+        return []
+    try:
+        lay = schemas.read_json(p.layout_json).get("sections", {}) if p.layout_json.exists() else {}
+    except (OSError, ValueError, AttributeError):
+        return []                      # merge reports a broken layout.json itself
+    out = []
+    for sec, paths in secs:
+        e = lay.get(sec.name) if isinstance(lay, dict) else None
+        by_hand = isinstance(e, dict) and "matrix_4x4" in e and not str(e.get("source", "")).startswith(RECOMPUTED)
+        route = p.cfg.register.use_floorplan_prior and paths.path_json.exists()
+        try:
+            room = p.cfg.merge.room_hint and bool(scope.manual_rooms(sec, paths)[0])
+        except scope.ScopeError:
+            room = True                # its own error message comes from the stage that reads it
+        if not (by_hand or route or room or paths_in_plan_coords(paths)):
+            out.append(sec.name)
     return out
 
 

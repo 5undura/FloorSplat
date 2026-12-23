@@ -219,3 +219,25 @@ def test_icp_still_fixes_height_offset():
     T, info = align.icp(B, A)
     assert T is not None, info
     assert T[2, 3] == pytest.approx(-0.06, abs=0.02)
+
+
+def test_run_stops_early_when_a_section_has_no_room_on_the_plan(tmp_path, capsys):
+    """12-22: merge failed for a missing captured room only after a day of section stages."""
+    from floorsplat import cli
+    pr = space_project(tmp_path, ["a", "b"])
+    todo = [("a", "extract"), ("*", "merge")]
+    assert cli.unplaceable_sections(pr, todo) == []                           # registered in plan coordinates
+    for n in "ab":
+        (pr.root / f"sections/{n}/colmap/register.json").unlink()
+    assert cli.unplaceable_sections(pr, todo) == ["a", "b"]
+    assert cli.unplaceable_sections(pr, todo[:1]) == []                       # --until a section stage
+    (pr.root / "sections/a").mkdir(parents=True, exist_ok=True)
+    schemas.write_json(pr.root / "sections/a/scope.json", {"version": 1, "rooms": ["r1"]})
+    assert cli.unplaceable_sections(pr, todo) == ["b"]
+    pr.merged.mkdir(parents=True, exist_ok=True)
+    for source, left in (("auto_beside", ["b"]), ("manual", [])):             # merge's own guess does not count
+        schemas.write_json(pr.layout_json, {"sections": {"b": {"matrix_4x4": np.eye(4).tolist(), "source": source}}})
+        assert cli.unplaceable_sections(pr, todo) == left
+    pr.layout_json.unlink()
+    pr.plan_json.unlink()
+    assert cli.unplaceable_sections(pr, todo) == []                           # no plan: placed from images

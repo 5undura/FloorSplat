@@ -18,6 +18,10 @@ listed under "Upgrading" in that release.
   Setting `merge.auto_place_layout` (on). On 60 simulated rooms the true position was among the 5 candidates for
   28 of 30 rooms of different shapes and 24 of 30 identical rooms; not yet run on real sections.
 
+### Added: room check before a run
+- `floorsplat run` on a project with a floor plan stops at once when a section has no route, no captured room and no
+  placement by hand. Before, merge reported it after every section had been trained.
+
 ### Added: robot floor map
 - `floorsplat export-nav <project>` writes a 2D occupancy grid of the building for ROS 2 Nav2 (`nav/nav_map.pgm`,
   `nav_map.yaml`, a preview PNG). Obstacles are found from accumulated optical depth, so semi-transparent walls count.
