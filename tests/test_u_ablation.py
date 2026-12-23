@@ -81,3 +81,27 @@ def test_failed_seed_stops_and_is_not_recorded(tmp_path, monkeypatch):
     assert ab.run_seeds(tmp_path, refs, [3, 4], "joint") == 1
     assert yaml.safe_load((tmp_path / "project.yaml").read_text())["joint"]["extra_args"] == ["--seed", "3"]
     assert not list(tmp_path.glob("seeds/*/result.json"))
+
+
+def test_section_psnr_uses_pinned_images_only(tmp_path):
+    import cv2
+    hd, ev = tmp_path / "data_holdout", tmp_path / "holdout" / "eval_30000"
+    (hd / "images").mkdir(parents=True)
+    ev.mkdir(parents=True)
+    rename = {}
+    for k, (name, err) in enumerate([("a__1.png", 0), ("a__2.png", 10), ("b__1.png", 20), ("b__2.png", 90)]):
+        new = f"s{k:05d}_{name}"
+        rename[new] = name
+        cv2.imwrite(str(hd / "images" / new), np.full((32, 32, 3), 100, np.uint8))
+        cv2.imwrite(str(ev / new), np.full((32, 32, 3), 100 + err, np.uint8))
+    (hd / "split.json").write_text(json.dumps({"rename": rename}), encoding="utf-8")
+    got = ab.section_psnr(SimpleNamespace(joint=tmp_path), ["a__2.png", "b__1.png"])
+    assert {k: v["n"] for k, v in got.items()} == {"a": 1, "b": 1}
+    assert got["a"]["psnr"] == 28.13 and got["b"]["psnr"] == 22.11
+
+
+def test_refs_points_can_be_negative_and_radius_is_in_project_units(tmp_path, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(ab, "make_refs", lambda root, pts, anchor, unit: seen.update(pts=pts, unit=unit) or {})
+    ab.main(["refs", str(tmp_path), str(tmp_path / "r.json"), "--unit", "0.5", "--points=-1.5,2;3,-4"])
+    assert seen == {"pts": [[-1.5, 2.0], [3.0, -4.0]], "unit": 0.5}
