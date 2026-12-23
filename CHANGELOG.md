@@ -24,6 +24,10 @@ listed under "Upgrading" in that release.
 - Placement without a floor plan: a section that attached to nothing is tried again with 150 images per section
   (`merge.auto_place_dense`, 0 = off) spread evenly over both videos. The first try samples 60, most of them at the ends of
   the videos, and misses a door halfway along a corridor.
+- Merge with a floor plan and captured rooms: sections are joined by their images first, as without a plan, and the joined group
+  is then placed on the plan with all its captured rooms at once (`merge.room_hint_images_first`, on). Before, every section was
+  placed alone in its room, which left the validation building metres and 90 to 180 degrees off. In 28 simulated runs the group
+  landed within 0.11 m, single rooms up to 10 m off (experiments/plan_group). Not yet run on the validation building.
 - Aligning two sections by images: each section is now moved as one rigid piece (`colmap/rigid_align.py`). All matches vote
   for one position and size, instead of attaching images one after another, where a wrong first image bent the whole
   section. On a public flat (experiments/rigid_align) with rooms touching the middle of a video, the old search placed 1 of 6;

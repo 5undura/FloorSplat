@@ -409,3 +409,90 @@ def room_hint_model(model, plan, ids, h_cam: float = 1.4, level: bool = True, sc
     X = np.array([p.xyz for p in pts]).reshape(-1, 3)
     tl = np.array([len(p.track) for p in pts]) if pts else None
     return room_hint(C, R, X, plan, ids, h_cam=h_cam, track_len=tl, level=level, scale=scale)
+
+
+# ---------------------------------------------------------------- a group of sections joined by images -> plan
+GROUP_SCALES = (0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1.0, 1.05, 1.1, 1.15, 1.2, 1.3, 1.4, 1.5)
+
+
+def group_to_plan(parts: list[tuple[str, np.ndarray, np.ndarray, list[str]]], plan, *, scales=GROUP_SCALES,
+                  tol: float = 0.15, unclear: float = 0.05) -> tuple[np.ndarray | None, dict]:
+    """One similarity for sections whose relative placement is known from images. A room alone fits its polygon at 180
+    degrees almost as well and says little about its size; several captured rooms at once leave one answer (12-23).
+    parts: [(section, cameras (N, 3), points (M, 3), captured room ids)] in the common level frame (metres, floor z = 0).
+    -> (4x4 frame -> plan, record). Score = points on plan walls - cameras outside their own captured rooms."""
+    from .walls.planes import in_polygon
+    known = [(n, np.asarray(C, float)[:, :2], [r for r in plan.rooms if r.id in set(ids)]) for n, C, _, ids in parts if ids and len(C)]
+    known = [k for k in known if k[2]]
+    if not known:
+        return None, {"applied": False, "reason": "no section with a captured room of the floor plan"}
+    segs = room_segments(plan, [r.id for r in plan.rooms])
+    rng = np.random.default_rng(0)
+    W = []
+    for _, _, X, _ in parts:
+        X = np.asarray(X, float).reshape(-1, 3)
+        X = X[(X[:, 2] > 0.4) & (X[:, 2] < 1.9)][:, :2]
+        W.append(X[rng.choice(len(X), min(len(X), 1500), replace=False)])
+    W = np.concatenate(W)
+    if len(W) < 30:
+        return None, {"applied": False, "reason": f"{len(W)} wall-band points"}
+    src = np.array([C.mean(0) for _, C, _ in known])
+    dst = np.array([rooms_centroid(plan, [r.id for r in rs])[0] for _, _, rs in known])
+    e = segs[:, 1] - segs[:, 0]
+    k = int(np.argmax(np.linalg.norm(e, axis=1)))
+    base = math.degrees(math.atan2(e[k, 1], e[k, 0])) - manhattan_angle(W)
+    few = W[rng.choice(len(W), min(len(W), 1200), replace=False)]
+
+    def judge(A, t, P):
+        d = _seg_dist(P @ A.T + t, segs)
+        inside = [float(np.any([in_polygon(*(C @ A.T + t).T, r.floor, 0.1) for r in rs], axis=0).mean()) for _, C, rs in known]
+        return float((d < tol).mean()) - 1 + float(np.mean(inside)), float((d < tol).mean()), inside
+
+    def settle(yaw, s, t, P, free: bool):
+        """Pull the points onto the nearest walls: shift only, then (free) also yaw and size."""
+        for it in range(25):
+            A = s * rot_z(yaw)[:2, :2]
+            Q = P @ A.T + t
+            d = _seg_dist(Q, segs)
+            m = d < max(3 * tol, min(1.0, float(np.percentile(d, 60)))) * (1 if it < 12 else 0.6)
+            if m.sum() < 10:
+                break
+            N = _seg_nearest(Q[m], segs)
+            if free:
+                y1, s1, t1 = fit_2d(P[m], N, True)
+                if abs(s1 / s - 1) > 0.1 or abs((y1 - yaw + 180) % 360 - 180) > 6:
+                    break
+                yaw, s, t = y1, s1, t1
+            else:
+                dt = (N - Q[m]).mean(0)
+                t = t + dt
+                if np.linalg.norm(dt) < 1e-3:
+                    break
+        return yaw, s, t
+
+    cands = []
+    for q in range(4):
+        yaw = base + 90.0 * q
+        best = []
+        for s in scales:
+            A = s * rot_z(yaw)[:2, :2]
+            t = (dst - src @ A.T).mean(0)
+            y1, s1, t1 = settle(yaw, s, t, few, False)
+            best.append((judge(s1 * rot_z(y1)[:2, :2], t1, few)[0], y1, s1, t1))
+        best.sort(key=lambda b: -b[0])
+        fin = []
+        for _, y1, s1, t1 in best[:4]:
+            for free in (False, True):
+                y2, s2, t2 = settle(y1, s1, t1, W, free)
+                fin.append((*judge(s2 * rot_z(y2)[:2, :2], t2, W), y2, s2, t2))
+        cands.append(max(fin, key=lambda f: f[0]))
+    cands.sort(key=lambda c: -c[0])
+    sc, fit, inside, yaw, s, t = cands[0]
+    M = rot_z(yaw)
+    M[:3, :3] *= s
+    M[:3, 3] = [*t, float(np.mean([r.floor_z for _, _, rs in known for r in rs]))]
+    return M, {"applied": True, "sections": [p[0] for p in parts], "yaw_deg": round(yaw % 360, 2), "scale": round(float(s), 4),
+               "shift": [round(float(v), 3) for v in t], "fit": round(fit, 3), "score": round(sc, 3),
+               "in_room": {n: round(i, 3) for (n, _, _), i in zip(known, inside)},
+               "ambiguous": bool(cands[1][0] >= sc - unclear),
+               "other_yaws": [{"yaw_deg": round(c[3] % 360, 2), "score": round(c[0], 3)} for c in cands[1:]]}

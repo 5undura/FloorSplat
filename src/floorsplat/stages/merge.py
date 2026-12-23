@@ -26,6 +26,9 @@ Section transform (model coordinates -> building coordinates, 4x4):
      or link unless "pin": false) and user/older entries; auto_*, room_hint, floorplan*, single are recomputed
      (read_layout). model_identity / written_sha1 per entry: a re-registered section's old matrix is not reused
      silently, an edited matrix_4x4 wins over input_matrix_4x4, and an edited layout.json makes merge not done.
+   Sections with a captured room but no plan coordinates (merge.room_hint, 12-23 room_hint_images_first): joined to each
+   other from their images first (colmap/auto_place.py), then the joined group is placed on the plan with all its
+   captured rooms at once (placement.group_to_plan). Only what no image joins is placed by its captured room alone.
 3. A single section gets the identity.
 Split (merge.split = trajectory, default, 2+ sections): each splat is kept only by the section whose registered camera
 centers are horizontally closer. Seams within split_band (0.5 m) of distance difference go to the section with more
@@ -798,6 +801,94 @@ def align_sections(on_plan: list[str], plys: dict, layout: dict, plan, mc, log=l
             layout[n]["matrix"] = T @ M0
             layout[n]["source"] += "+seam"
             layout[n]["seam_correction_4x4"] = [[round(float(v), 8) for v in row] for row in T]
+
+
+def images_first(names: list[str], secmap: dict, layout: dict, plan, pr, notes: list,
+                 log=lambda m: None) -> None:
+    """merge.room_hint_images_first (12-23): with a floor plan, rooms placed by captured room alone were metres and 90 or
+    180 degrees off (paper_e1), while the same videos without a plan attached to each other from images within 0.3 m. So
+    the images join the sections first; the plan then places the joined group (placement.group_to_plan), or nothing is
+    left to place when they join a section that is already in plan coordinates.
+    Changes layout in place: sections joined by images get source auto_images / auto_layout / auto_frame, the others
+    keep their captured-room placement."""
+    from .. import placement
+    from ..colmap import auto_place
+    loose = [n for n in names if n not in layout or layout[n].get("source") == "room_hint"]
+    srcs = {n: seam_register.section_source(n, secmap[n][1]) for n in names}
+    loose = [n for n in loose if srcs[n] is not None]
+    refs = {n: (layout[n]["matrix"], srcs[n]) for n in names if n in layout and n not in loose and srcs[n] is not None}
+    if not loose or len(loose) + len(refs) < 2:
+        return
+    mc = pr.cfg.merge
+    opts = seam_register.Opts(max_images=int(mc.auto_place_images), min_images=int(mc.seam_image_min),
+                              max_resid=float(mc.seam_image_max_resid))
+    given = {n: g for n in loose if (g := _walls_frame(secmap[n][1], srcs[n])) is not None}
+    got = auto_place.place(loose, srcs, pr.cfg.tools.colmap, pr.merged, opts, pr.cfg.register.route_free_camera_height,
+                           *seam_args(pr.cfg), log, given=given, placed=refs or None,
+                           layout=bool(mc.auto_place_layout), dense=int(mc.auto_place_dense))
+    joined = [n for n, r in got.items() if r["source"] in ("auto_images", "auto_layout")]
+    root = [n for n, r in got.items() if r["source"] == "auto_frame"]
+    if not joined:
+        log("captured rooms: no section attached to another from images, keeping the captured-room placements")
+        return
+    group = root + joined if not refs else joined
+    hints = {n: layout[n] for n in group if n in layout}
+    ids = {n: list((h.get("room_hint") or {}).get("rooms") or []) for n, h in hints.items()}
+    cams = {n: auto_place._placed_cams(srcs[n]) for n in group}
+    G, rec = np.eye(4), None
+    for _ in range(len(group)):
+        if not refs:
+            G, rec = placement.group_to_plan(
+                [(n, cams[n] @ got[n]["matrix"][:3, :3].T + got[n]["matrix"][:3, 3],
+                  _model_points(srcs[n]) @ got[n]["matrix"][:3, :3].T + got[n]["matrix"][:3, 3], ids.get(n, []))
+                 for n in group], plan)
+            if G is None:
+                log(f"captured rooms: joined sections not placed on the plan ({rec.get('reason')})")
+                return
+        # a section that images attached to a look-alike door ends up outside its captured room
+        out = {n: why for n in group if n in hints and (why := _seam_leaves_room(
+            n, cams[n] @ hints[n]["matrix"][:3, :3].T + hints[n]["matrix"][:3, 3], hints[n], G @ got[n]["matrix"], plan))}
+        out = {n: w for n, w in out.items() if n in joined}
+        if not out:
+            break
+        # everything attached through it goes with it
+        drop = set(out)
+        while more := {n for n in group if got[n].get("ref") in drop} - drop:
+            drop |= more
+        for n in sorted(drop):
+            why = out.get(n, f"attached through {got[n].get('ref')}, which was rejected")
+            log(f"{n}: placement from images not used: {why}")
+            hints.get(n, {})["images_first"] = {"applied": False, "reason": why}
+        group = [n for n in group if n not in drop]
+        joined = [n for n in joined if n not in drop]
+        if not joined:
+            return
+    for n in group:
+        layout[n] = {**got[n], "matrix": G @ got[n]["matrix"], **({"plan_fit": rec} if rec else {}),
+                     **({"room_hint": hints[n]["room_hint"]} if n in hints else {})}
+    if rec:
+        log(f"joined sections {group} placed on the plan together: yaw {rec['yaw_deg']} deg, scale x{rec['scale']}, "
+            f"{rec['fit']:.0%} of wall points on plan walls")
+        if rec["ambiguous"]:
+            notes.append(f"{', '.join(group)}: placed on the plan as one group, but another orientation fits almost as well. "
+                         "Check the position in the GUI")
+        # rooms that images did not join: placed by captured room again, now with the camera height the joined group has
+        if mc.room_hint_cam_height is None:
+            h = pr.cfg.register.route_free_camera_height * rec["scale"]
+            for n in loose:
+                if n not in group and n in layout:
+                    M, hrec = room_hint_section(pr, *secmap[n], plan, log, h_cam=h)
+                    if M is not None:
+                        layout[n] = {**layout[n], "matrix": M, "room_hint": hrec}
+    else:
+        log(f"attached from images to sections in plan coordinates: {group}")
+
+
+def _model_points(src, at_most: int = 20000) -> np.ndarray:
+    from ..colmap import model as cmodel
+    pts = list(cmodel.read_model(src.model_dir).points.values())
+    X = np.array([p.xyz for p in pts], float).reshape(-1, 3)
+    return X[np.random.default_rng(0).choice(len(X), min(len(X), at_most), replace=False)]
 
 
 def _seam_leaves_room(n: str, cams_start, lay: dict, M_new: np.ndarray, plan, min_in: float = 0.4,
@@ -2235,6 +2326,8 @@ class Merge(Stage):
                 M, hrec = room_hint_section(pr, *secmap[n], plan_any, ctx.log, h_cam=h_room)
                 if M is not None:
                     layout[n] = {"matrix": M, "source": "room_hint", "room_hint": hrec}
+        if need_hint and pr.cfg.merge.auto_place and pr.cfg.merge.room_hint_images_first:
+            images_first(names, secmap, layout, plan_any, pr, notes, ctx.log)
         lost = [n for n in names if n not in layout]
         no_model = []
         if lost and plan_any is None and pr.cfg.merge.auto_place:

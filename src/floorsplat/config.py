@@ -690,6 +690,9 @@ class MergeCfg:
     # in that room (placement.room_hint): level (gimbal) + scale from camera height + room center + best of 4
     # wall-aligned orientations. Seam image alignment refines it afterward
     room_hint: bool = True
+    # 12-23: join the sections by their images first (as without a floor plan), then place the joined group on the plan
+    # with all its captured rooms at once. A room alone fits its rectangle in up to 4 directions and its size is a guess
+    room_hint_images_first: bool = True
     # camera height used for the room_hint scale, in plan units. None = measured from the plan-coordinate sections
     # (same person, same gimbal height: rooms get the corridor's scale), else register.route_free_camera_height.
     # 12-08: corridor camera at 1.00 plan units vs assumed 1.4 m made every room ~1.4x too big next to the corridor
