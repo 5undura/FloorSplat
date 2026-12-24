@@ -52,7 +52,11 @@ listed under "Upgrading" in that release.
 - Size without a measured length: the floor is now also found in handheld videos of furnished rooms. When the old search finds
   no floor, or finds a table (12% or more of the points under it), the lowest flat plane is used. On 31 stretches of a public
   flat with sensor depth the size was within 10% in 26, before in 12, and the worst error went from 3.2 to 1.16 times
-  (experiments/floor_size). Floors that were already found are unchanged. A mirror-like floor still misleads both.
+  (experiments/floor_size). Floors that were already found are unchanged.
+- Size without a measured length: the floor found is now checked against what lies steeply under the walked path, and reflections
+  in a polished floor are left out. If the two disagree, the level underfoot is used; if nothing confirms the floor, the log, merge
+  and qa say that the size may be off. On 35 public corridor and stair sections, sizes wrong by more than 1.3 times without a
+  warning went from 8 to 0 (experiments/floor_path). A flagged size can still be far off: set `scale.known_length`.
 - Merge with a floor plan and captured rooms: sections are joined by their images first, as without a plan, and the joined group
   is then placed on the plan with all its captured rooms at once (`merge.room_hint_images_first`, on). Before, every section was
   placed alone in its room, which left the validation building metres and 90 to 180 degrees off. In 28 simulated runs the group
@@ -62,7 +66,7 @@ listed under "Upgrading" in that release.
   (experiments/corridor). Sections are searched again at the next merge.
 - Levelling a section: up now also comes from the walked path, which is level except on stairs. In handheld corridor videos the
   tilt went from 4.1 to 1.7 degrees (median of 17) and the guessed size was within 10% in 8 instead of 5. One section on a bridge above
-  a hall got a worse size (experiments/corridor).
+  a hall got a worse size (experiments/corridor), mended by the check above.
 - Aligning two sections by images: each section is now moved as one rigid piece (`colmap/rigid_align.py`). All matches vote
   for one position and size, instead of attaching images one after another, where a wrong first image bent the whole
   section. On a public flat (experiments/rigid_align) with rooms touching the middle of a video, the old search placed 1 of 6;

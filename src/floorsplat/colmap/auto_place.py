@@ -69,6 +69,8 @@ def section_frame(m: cmodel.Model, cam_height: float = 1.4) -> tuple[np.ndarray,
         rec.update(scale_from="camera height", cam_height_model=round(h, 5),
                    cam_height_peak=round(meas["cam_height"], 5), cam_height_median=round(h_med, 5),
                    unit_guess_from=meas.get("unit_guess_from"), cam_height_chunks=meas.get("cam_height_chunks"))
+        if meas.get("unsure"):
+            rec["size_unsure"] = meas["unsure"]
     else:
         s = meas.get("unit_guess", 1.0)                         # FALLBACK_STEP m per camera step
         floor = float(np.median(Cl[:, 2])) - cam_height / s
@@ -82,7 +84,7 @@ def section_frame(m: cmodel.Model, cam_height: float = 1.4) -> tuple[np.ndarray,
     return M, rec
 
 
-def walls_frame(m: cmodel.Model, F: np.ndarray, m_per_unit: float | None = None) -> tuple[np.ndarray, dict]:
+def walls_frame(m: cmodel.Model, F: np.ndarray, m_per_unit: float | None = None, unsure: str | None = None) -> tuple[np.ndarray, dict]:
     """Section frame from walls.detect (planes.json "frame": model -> level metric frame, floor z = 0, refitted on the
     detected floor plane), cameras moved to x = y = 0 like section_frame. 12-17: merge re-measured the floor with
     scale_cue alone and came out 14-17% smaller than walls on every detected section (corridor12 x1.156 vs 1.391,
@@ -94,7 +96,7 @@ def walls_frame(m: cmodel.Model, F: np.ndarray, m_per_unit: float | None = None)
         M[:2, 3] -= c[:2]
     s = float(np.cbrt(abs(np.linalg.det(M[:3, :3]))))
     return M, {"images": len(C), "scale_from": "walls floor plane (planes.json frame)", "scale": round(s, 6),
-               "m_per_unit": m_per_unit}
+               "m_per_unit": m_per_unit, **({"size_unsure": unsure} if unsure else {})}
 
 
 def _extent(M: np.ndarray, C: np.ndarray, X: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
@@ -248,11 +250,14 @@ def place(names: list[str], sources: dict, exe: str | None, root: Path, opts: se
             log(f"{n}: auto placement skipped, model read failed: {e}")
             continue
         g = (given or {}).get(n)
-        frames[n] = walls_frame(m, g[0], g[1]) if g is not None else section_frame(m, cam_height)
+        frames[n] = walls_frame(m, *g) if g is not None else section_frame(m, cam_height)
         cams[n] = seam_register.cam_table(m)[2]
         log(f"{n}: level frame, scale from {frames[n][1]['scale_from']} (x{frames[n][1]['scale']})")
         if str(frames[n][1]["scale_from"]).startswith(("camera step", "none")):
             log(f"warning: {n} size is a guess ({STEP_GUESS} m between frames; photo sets are often far sparser). "
+                "Add a tape-measured distance under scale.known_length for true size")
+        elif frames[n][1].get("size_unsure"):
+            log(f"warning: {n} size may be off ({frames[n][1]['size_unsure']}). "
                 "Add a tape-measured distance under scale.known_length for true size")
     first = seam_register.Opts(**{**opts.__dict__, "select": "even", "min_spread": MIN_SPREAD_ENDS})
     lost: dict[str, list] = {}
@@ -262,7 +267,7 @@ def place(names: list[str], sources: dict, exe: str | None, root: Path, opts: se
             [(k, o["matrix"], sources[k]) for k, o in out.items()]
 
     def guessed(rec):
-        return str(rec.get("scale_from", "")).startswith(("camera step", "none"))
+        return str(rec.get("scale_from", "")).startswith(("camera step", "none")) or bool(rec.get("size_unsure"))
     for n in names:
         if n not in frames:
             continue

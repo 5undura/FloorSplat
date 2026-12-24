@@ -295,6 +295,11 @@ def _placement(pr, res: dict) -> None:
                    and str((e.get("frame") or {}).get("scale_from", "")).startswith(("camera step", "none")))
     if guess and not scaled:
         res["warnings"].append(f"{', '.join(guess)}: size is a guess (no floor found); add scale.known_length")
+    unsure = sorted(n for n, e in secs.items() if isinstance(e, dict) and n not in guess
+                    and (e.get("frame") or {}).get("size_unsure"))
+    if unsure and not scaled:
+        res["warnings"].append(f"{', '.join(unsure)}: size may be off (the floor found could not be confirmed under the "
+                               "walked path); add scale.known_length")
 
 
 class Qa(Stage):

@@ -27,6 +27,7 @@ sensor. Factor = size given / true size, as if the assumed height were the true 
 Simulated corridor and room (not in the repository): unchanged where the old way was right, right in 4 cases where it found no floor (camera
 moved by hand, few floor points, 6 degrees of tilt). **Still wrong: a mirror-like floor.** With 10 to 20% or more of the wall and ceiling points
 mirrored under the floor, both ways give 2.8 times.
+Later the same day: solved in simulation, see `../floor_path`.
 
 ## Limits
 One flat, one walk, stretches overlap, and the limits (12%, 3%) were set on the same data. The camera height itself is still assumed:

@@ -41,6 +41,7 @@ Reference = ARKit poses moved onto ADVIO's positions, because ADVIO's own orient
 
 **Worse in one**: 19d, on a bridge above a hall, went from 0.85 to 0.31 times the size, because the floor of the storey below is now
 found. Other wrong sizes: no floor in view (13f, 2.0 times), a tall hall (16c, 0.17), stairs (19e, 0.53).
+Later the same day: 19d and 19e are right again, 13f and 16c are flagged as a guess (`../floor_path`).
 
 ## Limits
 Two buildings, short sections, few images. The 0.03 was chosen on the pair it repairs; the known flat only shows that it does no harm.

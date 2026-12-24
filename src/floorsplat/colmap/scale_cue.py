@@ -38,6 +38,11 @@ PLANE_BELOW = 0.03       # floor_plane: at most this share of the points under t
 PLANE_SUPPORT = 0.03     # floor_plane: (points on it - under it) / all points. Rooms without floor points: up to 0.024
 PLANE_FREE = 0.5         # or, from PLANE_GUESS on, this share of its points with no wall above them (without floor: up to 0.33)
 PLANE_GUESS = 0.008
+PATH_CONE = 0.5          # path_floor: points within this x their depth of the walked path, i.e. what is steeply under it
+PATH_PARTS = 30          # path_floor: the path is cut into this many parts, each has one vote
+PATH_TOL = 0.08          # path_floor: a level is +-8% of the camera height thick, clearly deeper is 15%
+PATH_AGREE = 1.25        # floor found from all points and level under the path within this factor: they confirm each other
+MIRROR_SHARE = 0.65      # mirror_floor: share of the deeper points with a twin above (real floors up to 0.64, mirrored 5% of the points: from 0.92 in a flat)
 # outside this, treated as a bad measurement and unused (real evacuation-map estimates were off by up to 0.5x)
 K_MIN, K_MAX = 0.25, 4.0
 
@@ -261,18 +266,150 @@ def floor_plane(C: np.ndarray, X: np.ndarray, track_len: np.ndarray | None = Non
             "tilt_deg": round(math.degrees(math.hypot(tx, ty)), 2)}
 
 
+def _under_path(C: np.ndarray, X: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Points steeply under the walked path -> (depth under the path there, part of the path 0..PATH_PARTS-1)."""
+    n = len(C)
+    step = np.linalg.norm(np.diff(C, axis=0), axis=1)
+    t = np.linspace(0, n - 1, max(2, min(4000, n * 10)))
+    t = t[step[np.minimum(t.astype(int), n - 2)] <= 8 * np.median(step)]       # a jump between two frames is no path
+    if not len(t):
+        return np.zeros(0), np.zeros(0, int)
+    P = np.stack([np.interp(t, np.arange(n), C[:, k]) for k in range(3)], 1)
+    i, r = _nearest_cam(X[:, :2], P[:, :2])
+    dz = P[i, 2] - X[:, 2]
+    k = (dz > 0) & (r < PATH_CONE * dz)
+    return dz[k], (t[i[k]] / n * PATH_PARTS).astype(int)
+
+
+def _votes(part: np.ndarray, total: np.ndarray) -> int:
+    n = np.bincount(part, minlength=PATH_PARTS)
+    return int(((n >= 2) & (n >= 0.1 * total)).sum())
+
+
+def path_floor(C: np.ndarray, X: np.ndarray) -> dict | None:
+    """The level one walks on: what lies steeply under the path at one depth in many parts of the path, with little seen
+    deeper. A storey under a bridge is hidden there by the bridge, and depth under the path itself also works on stairs.
+    Any unit. -> {"cam_height", "votes", "deeper" (parts that see clearly deeper points), "parts", "clear"} or None."""
+    D, g = _under_path(C, X)
+    if len(D) < 5:
+        return None
+    total, best = np.bincount(g, minlength=PATH_PARTS), None
+    for h in np.geomspace(np.quantile(D, 0.02), D.max(), 200):
+        on = np.abs(D / h - 1) < PATH_TOL
+        v, u = _votes(g[on], total), _votes(g[D > 1.15 * h], total)
+        if best is None or (v - u, on.sum()) > best[0]:
+            best = ((v - u, on.sum()), h, v, u)
+    _, h, v, u = best
+    near, parts = D[np.abs(D / h - 1) < PATH_TOL], int((total >= 2).sum())
+    return {"cam_height": float(np.median(near)) if len(near) else float(h), "votes": v, "deeper": u, "parts": parts,
+            "clear": v >= 3 and v >= 0.4 * parts and u <= v / 3}
+
+
+def _twins(tree, P: np.ndarray, z0: float, tol: float, shift: float = 0.0) -> float:
+    """Share of the points P with a point of tree at their mirror image across height z0 (moved sideways by shift)."""
+    return float((tree.query(P * [1, 1, -1] + [shift, shift, 2 * z0], distance_upper_bound=tol)[0] < tol).mean())
+
+
+def mirror_floor(C: np.ndarray, X: np.ndarray) -> float | None:
+    """A polished floor shows the room upside down, and SfM puts points there. Depth (under the median camera) of the level
+    under which most points have a twin at the same place above it, or None. Twins of the same points shifted sideways
+    are counted too: where these are common as well, the points are just dense."""
+    from scipy.spatial import cKDTree
+    if len(X) > 20000:
+        X = X[np.random.default_rng(0).choice(len(X), 20000, replace=False)]
+    cz = float(np.median(C[:, 2]))
+    dep = cz - X[:, 2]
+    if (dep > 0).sum() < 50:
+        return None
+    tree, best, end = cKDTree(X), (0.0, 0.0, 0.0), float(np.quantile(dep, 0.995))
+    for h in np.geomspace(0.1 * end, 0.9 * end, 60):
+        P = X[dep > 1.15 * h]
+        if len(P) < max(30, 0.005 * len(X)):
+            break
+        P = P[np.linspace(0, len(P) - 1, min(len(P), 800)).astype(int)]
+        twin, other = _twins(tree, P, cz - h, 0.06 * h), _twins(tree, P, cz - h, 0.06 * h, 0.4 * h)
+        if twin > best[0]:
+            best = (twin, other, float(h))
+    if best[0] <= MIRROR_SHARE or best[1] >= 0.5 * best[0]:
+        return None
+    # walls alone look mirrored about any height; a real floor below it has no twin above, a mirrored ceiling has
+    h, p = best[2], path_floor(C, X)
+    if p is not None and p["clear"] and p["cam_height"] > 1.15 * h:
+        L = X[np.abs(dep / p["cam_height"] - 1) < PATH_TOL]
+        L = L[_nearest_cam(L[:, :2], C[:, :2])[1] < PATH_CONE * p["cam_height"]]
+        if len(L) and _twins(tree, L, cz - h, 0.06 * h) < 0.5:
+            return None
+    return h
+
+
 def measure_floor_any_unit(C: np.ndarray, X: np.ndarray, track_len: np.ndarray | None = None,
                            h_guess: float = 1.4) -> dict:
     """Floor of a model in arbitrary units: _peak_floor_any_unit, unless it finds no floor or a good part of the points
-    lies under what it found (a table): then floor_plane, if there is one ("from": "floor plane").
+    lies under what it found (a table): then floor_plane, if there is one ("from": "floor plane"). The result is then
+    held against the level under the walked path (_confirmed): "unsure" says why the size is only a guess.
     Public flat with sensor depth (experiments/floor_size, 12-24): peaks alone were within 10% in 12 of 31 stretches."""
-    return _checked(_peak_floor_any_unit(C, X, track_len, h_guess), C, X, track_len, h_guess)
+    return _confirmed(_peak_floor_any_unit, C, X, track_len, h_guess)
 
 
 def measure_floor_checked(C: np.ndarray, X: np.ndarray, track_len: np.ndarray | None = None,
                           h_guess: float = 1.4) -> dict:
-    """measure_floor (model already in metres) with the same check and fallback as measure_floor_any_unit."""
-    return _checked(measure_floor(C, X, track_len, h_guess), C, X, track_len, h_guess)
+    """measure_floor (model already in metres) with the same checks and fallbacks as measure_floor_any_unit."""
+    return _confirmed(measure_floor, C, X, track_len, h_guess)
+
+
+def _confirmed(measure, C, X, track_len, h_guess: float) -> dict:
+    """measure + _checked + _on_path, without the mirrored points of a polished floor."""
+    C, X = np.asarray(C, float), np.asarray(X, float)
+    if len(C) < 5 or len(X) < 50:
+        return _checked(measure(C, X, track_len, h_guess), C, X, track_len, h_guess)
+    tl = np.asarray(track_len) if track_len is not None and len(track_len) == len(X) else np.full(len(X), MIN_TRACK)
+    cz = float(np.median(C[:, 2]))
+    mir = mirror_floor(C, X[tl >= MIN_TRACK])
+    if mir is not None:
+        k = cz - X[:, 2] < 1.1 * mir
+        p = path_floor(C, X[k & (tl >= MIN_TRACK)])
+        if p is not None and p["votes"] >= 3:
+            return {**_on_path(measure, C, X[k], tl[k], h_guess), "mirror_depth": mir}
+    out = _on_path(measure, C, X, tl, h_guess)
+    if mir is not None and out.get("ok") and cz - out["floor_z"] > 1.5 * mir:
+        # nothing underfoot at the mirror level: walls that go on below look the same as a mirrored room
+        out["unsure"] = "the points under the floor may be reflections"
+    return out
+
+
+def _on_path(measure, C, X, tl, h_guess: float) -> dict:
+    """measure + _checked, compared with path_floor: agree -> kept; the path level is clear but elsewhere -> that one
+    ("from": "under the path"); no clear level under the path -> "unsure" (kept, or the path level where most of the
+    path has it above what was found)."""
+    cz = float(np.median(C[:, 2]))
+    out = _checked(measure(C, X, tl, h_guess), C, X, tl, h_guess)
+    p = path_floor(C, X[tl >= MIN_TRACK])
+    if out.get("ok"):
+        h = cz - out["floor_z"]
+        h = h if 0.5 < h / out["cam_height"] < 2.0 else out["cam_height"]
+    else:
+        h = None
+
+    def level(how, height, **kw):
+        return {"ok": True, "n_points": int(len(X)), "from": how, "floor_z": cz - height, "cam_height": height,
+                "cam_height_chunks": [], "spread_rel": 0.1, "ceiling_z": None, "room_height": None,
+                "unit_guess": h_guess / height, "unit_guess_from": how, "path": p,
+                "other": {"cam_height": h, "reason": out.get("reason")}, **kw}
+
+    def near(height):
+        return bool(height) and abs(math.log(height / p["cam_height"])) < math.log(PATH_AGREE)
+    if p is not None:
+        out["path"] = p
+        if p["clear"]:
+            low = h_guess / out["unit_guess"] if not h and out.get("unit_guess_from") == "lowest points" else None
+            return out if near(h) else level("lowest points", low) if near(low) else level("under the path", p["cam_height"])
+        if h and h > p["cam_height"] and not near(h) and p["votes"] >= 0.6 * p["parts"]:
+            # most of the path runs over a nearer level, but parts of it see past that: a bridge with open sides
+            return level("under the path", p["cam_height"], unsure="deeper points are seen under the walked level too")
+    if h:
+        out["unsure"] = "too few points under the walked path to confirm the floor" if p is None or p["votes"] < 3 else \
+            "no clear floor level under the walked path"
+    return out
 
 
 def _checked(out: dict, C, X, track_len, h_guess: float) -> dict:

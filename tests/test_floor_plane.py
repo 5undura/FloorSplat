@@ -53,15 +53,29 @@ def test_no_points_below_the_camera():
 
 def test_walls_without_a_floor_give_only_a_guess():
     """The lower edge of the walls is flat too. It must not pass as a floor, but it is a good guess of the size."""
-    C, X, tl = room(np.random.default_rng(5), floor=30, unit=4.0)
+    C, X, tl = room(np.random.default_rng(5), floor=0, unit=4.0)
     m = sc.measure_floor_any_unit(C, X, tl, 1.4)
     assert not m["ok"] and m["unit_guess_from"] == "lowest points" and "floor not clear" in m["reason"]
     assert 0.8 < m["unit_guess"] * 4.0 < 1.25
 
 
+def test_few_floor_points_under_the_path_are_enough():
+    C, X, tl = room(np.random.default_rng(5), floor=60)
+    m = sc.measure_floor_any_unit(C, X, tl, 1.4)
+    assert m["ok"] and m["cam_height"] == pytest.approx(1.4, abs=0.08)
+
+
+def test_walls_going_on_below_are_not_taken_for_a_mirrored_floor():
+    """Walls alone look mirrored about any height. The real floor has no twin above, so it must not be cut off."""
+    for floor in (60, 800):
+        C, X, tl = room(np.random.default_rng(6), floor=floor)
+        m = sc.measure_floor_any_unit(C, X, tl, 1.4)
+        assert sc.mirror_floor(C, X) is None and not m.get("unsure") and m["cam_height"] == pytest.approx(1.4, abs=0.1)
+
+
 def test_section_frame_flags_that_guess():
     from floorsplat.colmap import auto_place, model as cm
-    C, X, tl = room(np.random.default_rng(5), floor=30)
+    C, X, tl = room(np.random.default_rng(5), floor=0)
     ims = {}
     for i, c in enumerate(C):                                                  # level cameras looking around
         a = i * 0.3
@@ -81,3 +95,74 @@ def test_a_street_seen_through_the_windows_does_not_make_the_floor_a_table():
     X = np.r_[X, np.c_[rng.uniform(-5, 11, n), rng.uniform(-40, -12, n), rng.uniform(-9, -1, n)]]
     m = sc.measure_floor_any_unit(C, X, np.full(len(X), 5), 1.4)
     assert m["ok"] and m["cam_height"] == pytest.approx(1.4, abs=0.03) and m["share_below"] < 0.12
+
+
+def bridge(rng, unit=1.0):
+    """A walk along a 2.5 m wide bridge (floor at 0, few points on it) over a hall whose well textured floor is 4 m lower."""
+    n = 110
+    C = np.c_[np.linspace(0, 16, n), rng.normal(0, .05, n), 1.4 + .03 * np.sin(np.arange(n) * .8)]
+    side = np.where(rng.random(5000) < .5, -1, 1) * rng.uniform(3.5, 9, 5000)       # what the bridge does not hide
+    P = [np.c_[rng.uniform(-2, 18, 5000), side, rng.normal(-4, .01, 5000)],
+         np.c_[rng.uniform(-1, 17, 500), rng.uniform(-1.25, 1.25, 500), rng.normal(0, .01, 500)],
+         np.c_[rng.uniform(-2, 18, 4000), np.where(rng.random(4000) < .5, -9, 9), rng.uniform(-4, 4, 4000)]]
+    X = np.concatenate(P)
+    return C * unit, X * unit, np.full(len(X), 5)
+
+
+@pytest.mark.parametrize("unit", [0.3, 1.0, 3.0])
+def test_bridge_above_a_hall(unit):
+    C, X, tl = bridge(np.random.default_rng(1), unit)
+    m = sc.measure_floor_any_unit(C, X, tl, 1.4)
+    assert m["ok"] and not m.get("unsure") and m["cam_height"] / unit == pytest.approx(1.4, abs=0.08)
+
+
+def test_stairs_take_the_height_above_the_step_underfoot():
+    rng = np.random.default_rng(2)
+    n = 110
+    x = np.linspace(0, 10, n)
+    C = np.c_[x, rng.normal(0, .05, n), 1.4 + .6 * x]
+    s = rng.uniform(-1, 11, 4000)
+    w = rng.uniform(-1, 11, 4000)
+    X = np.r_[np.c_[s, rng.uniform(-1, 1, 4000), .6 * s + rng.normal(0, .03, 4000)],
+              np.c_[w, np.where(rng.random(4000) < .5, -1, 1), .6 * w + rng.uniform(0, 3, 4000)]]
+    m = sc.measure_floor_any_unit(C, X, np.full(len(X), 5), 1.4)
+    assert m["ok"] and m["cam_height"] == pytest.approx(1.4, abs=0.12)
+
+
+@pytest.mark.parametrize("share", [0.05, 0.15, 0.4])
+def test_polished_floor_that_mirrors_the_room(share):
+    """The mirrored ceiling lies as far under the floor as the real one above it, and passed as the floor."""
+    rng = np.random.default_rng(3)
+    C, X, tl = room(rng, floor=800, bob=0.1)
+    X = np.r_[X, np.c_[rng.uniform(0, 6, 2500), rng.uniform(0, 5, 2500), rng.normal(2.6, .01, 2500)]]
+    up = X[(X[:, 2] > .4) & (rng.random(len(X)) < share)] * [1, 1, -1]
+    X = np.r_[X, up + rng.normal(0, .01, up.shape)]
+    m = sc.measure_floor_any_unit(C, X, np.full(len(X), 5), 1.4)
+    assert m["ok"] and m["cam_height"] == pytest.approx(1.4, abs=0.1)
+
+
+def test_floor_seen_only_far_from_the_path_is_flagged():
+    C, X, tl = bridge(np.random.default_rng(4))
+    X = X[np.abs(X[:, 1]) > 3]                                                     # the bridge itself shows no points
+    m = sc.measure_floor_any_unit(C, X, np.full(len(X), 5), 1.4)
+    assert not m["ok"] or m.get("unsure")
+
+
+def test_unsure_size_reaches_the_frame_and_qa(monkeypatch, tmp_path):
+    from types import SimpleNamespace as NS
+    from floorsplat.colmap import auto_place, model as cm
+    from floorsplat.stages import qa
+    from floorsplat import schemas
+    monkeypatch.setattr(auto_place, "measure_floor_any_unit", lambda C, X, tl, h: {
+        "ok": True, "cam_height": 1.0, "floor_z": float(np.median(C[:, 2])) - 1.0, "unsure": "why"})
+    R = np.array([[1, 0, 0], [0, 0, -1.0], [0, 1, 0]])
+    from scipy.spatial.transform import Rotation
+    q = Rotation.from_matrix(R).as_quat()[[3, 0, 1, 2]]
+    ims = {i: cm.Image(i, q, -R @ np.array([i * .1, 0, 1.0]), 1, f"{i:04d}.jpg") for i in range(1, 9)}
+    _, rec = auto_place.section_frame(cm.Model({}, ims, {}))
+    assert rec["size_unsure"] == "why" and rec["scale_from"] == "camera height"
+    f = tmp_path / "layout.json"
+    schemas.write_json(f, {"sections": {"a": {"source": "auto_frame", "frame": rec}}})
+    res = {"gates": {}, "warnings": []}
+    qa._placement(NS(layout_json=f, root=tmp_path), res)
+    assert len(res["warnings"]) == 1 and "size may be off" in res["warnings"][0]

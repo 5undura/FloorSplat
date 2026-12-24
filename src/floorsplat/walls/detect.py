@@ -672,7 +672,7 @@ def detect_planes(m: cmodel.Model, cam_height: float = 1.4, opts: DetectOpts | N
             X_all = apply(F, np.array([p.xyz for p in pts]))
             meas = measure_floor_checked(C, X_all, tl, cam_height)
     rep["floor"] = {k: (round(v, 4) if isinstance(v, float) else v) for k, v in meas.items()
-                    if k in ("ok", "floor_z", "ceiling_z", "cam_height", "reason", "n_floor", "from")}
+                    if k in ("ok", "floor_z", "ceiling_z", "cam_height", "reason", "n_floor", "from", "unsure")}
     if frec.get("scale_from") != "camera height" or not meas.get("ok"):
         rep["reason"] = "no floor found: unit unknown, nothing detected"
         return [], rep

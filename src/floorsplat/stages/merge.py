@@ -2153,7 +2153,7 @@ def far_crop(names, plys, layout, secmap, masks, plan, on_plan, mc, notes, log=l
 
 
 
-def _walls_frame(paths, src) -> tuple[np.ndarray, float] | None:
+def _walls_frame(paths, src) -> tuple[np.ndarray, float, str | None] | None:
     """walls.detect frame of this section (planes.json "frame") if it was built from the same model merge places;
     else None (auto_place measures the floor itself)."""
     if src is None or not paths.planes_json.exists():
@@ -2167,7 +2167,7 @@ def _walls_frame(paths, src) -> tuple[np.ndarray, float] | None:
             return None             # no floor found: its scale is a guess, auto_place measures (and warns) itself
         if not d.get("source_identity") or d["source_identity"] != model_identity(src.model_dir):
             return None
-        return np.asarray(fr["matrix_4x4"], float), fr.get("m_per_unit")
+        return np.asarray(fr["matrix_4x4"], float), fr.get("m_per_unit"), fr.get("size_unsure")
     except Exception:  # noqa: BLE001
         return None
 

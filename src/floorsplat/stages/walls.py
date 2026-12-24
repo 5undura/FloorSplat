@@ -508,6 +508,8 @@ class Walls(Stage):
                             "note": "model -> metric level frame (z up, floor z = 0); planes are in model coords"}
             if known:
                 out["frame"]["m_per_unit"] = rep["m_per_unit"]
+                if rep["floor"].get("unsure"):
+                    out["frame"]["size_unsure"] = rep["floor"]["unsure"]
             else:
                 out["frame"]["m_per_unit_guess"] = rep["m_per_unit"]
         if frame_planes:
