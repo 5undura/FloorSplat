@@ -237,7 +237,7 @@ eval.json·stats.json 에 `lichtfeld_overrides` 기록. 비면(기본) 예전 �
   (복도 1·2 실제: 다시 해도 수치가 같았고 회당 2~3시간.) 예전처럼 하려면 `fold_retries: 2`. `register.json` `pass2_attempts` 의 `fold.segments` 에 구간
 - **재방문 보정 (12-01, 기본 켬 `refine_revisits: true`)**: 같은 곳을 두 번 지나간 영상에서 두 방문이 어긋나 물체가 두 겹(이중상)이 되는 것을 고침.
   2차 정합 뒤 모든 먼 짝을 2차 모델로 다시 봐서 "같은 곳"(같은 특징점의 3D 위치가 0.6 m 안)만 남기고 대피도·안내문처럼 **닮은 다른 곳은 뺀 뒤**
-  삼각측량 + BA 를 허용 오차 80 → 40 → 20 → 10 → 4 px 로 5번 (내부 파라미터 고정) → 원래 좌표에 맞춤 → `colmap\sparse_refined\0`.
+  삼각측량 + BA 를 허용 오차 80 → 40 → 20 → 10 → 4 px 로 5번 (내부 파라미터 고정. 어긋난 곳이 없으면 10 → 4 px 두 번만) → 원래 좌표에 맞춤 → `colmap\sparse_refined\0`.
   다시 찍은 짝의 오차가 나빠지면 안 씀. 로그 "재방문 보정: … 오차 중앙 A -> B px". 복도 1 에서 손으로 했을 때 약 25분, 33 → 0.9 px
   (`experiments/real_corridor12`). 끄려면 `refine_revisits: false`.
   **이미 정합이 끝난 프로젝트에 보정만**: 그 구간의 `data` 폴더를 옆으로 옮기고(이름 바꾸기) `floorsplat run <프로젝트> --section <구간> --until register` → 정합은 건너뛰고 보정 + undistort 만.

@@ -15,6 +15,7 @@ With position priors (priors.json) and register.pair_verify: two-pass registrati
      colmap/strata_pairs.txt -> matches_importer (colmap/strata.py. spatial_matcher keeps only the
      max_num_neighbors nearest per image = 4.2.1 controllers/pairing.cc SpatialPairGenerator faiss kNN, cut at
      max_distance -> far pairs are lost in dense videos). Stats colmap/candidates.json
+     spatial: pairs looking over 90 deg apart in pass 1 are left out (_spatial, the rest through matches_importer)
   4) copy db.db -> db_verified.db, delete pairs inconsistent with pass-1 poses in the copy (colmap/pair_verify.py)
      (verify.done = stats JSON)
      Note: matchers are never rerun on the copy (deleted pairs come back: 4.2.1 controllers/feature_matching_utils.cc)
@@ -35,6 +36,7 @@ With position priors (priors.json) and register.pair_verify: two-pass registrati
      model (same-feature 3D offset < refine_max_offset_m) -> db_refine.db -> repeat point_triangulator +
      bundle_adjuster over refine_schedule px (colmap/refine/) -> similarity transform to original coords
      -> colmap/sparse_refined/0. Not used if revisit-pair epipolar error gets worse. register.json refine
+     Rounds over 10 px are left out when nothing is off (skip_wide_rounds)
      (refine.done = settings JSON, change redoes refinement only)
   8) re-register from neighbor frames (register.recover_neighbors, colmap/recover.py, floor-plan-coordinate models
      only): unregistered images + images flagged by teleport·rotation jump and inconsistent with neighbors
@@ -144,6 +146,7 @@ import shutil
 import sqlite3
 import struct
 import time
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
@@ -226,6 +229,11 @@ PRIOR_MAPPER_EXTRA = ["--overwrite_priors_covariance", "0"]
 # optimizing after nothing changes. 1e-6 or growth ratios of 1.3 on top moved some results (experiments/mapper_speed)
 MAPPER_STOP = {"--Mapper.ba_global_function_tolerance": "1e-7", "--Mapper.ba_local_function_tolerance": "1e-7"}
 
+FACING_DEG = 90                       # candidate pairs looking further apart than this are not matched (_spatial)
+FACING_MIN = 100                      # only images of pass-1 pieces with this many poses: pieces of 27 and 28 were 46 to 70° off
+SPATIAL_PAIRS = "spatial_pairs.txt"
+TIMES = "times.jsonl"                 # seconds of every COLMAP command and of the rest since matching started (note_time)
+OTHER = "FloorSplat itself"           # its label for the time outside COLMAP commands
 # content: matching method ("plain" | "pair_verify"). Method change redoes from matching
 MATCH_DONE = "matching.done"
 PASS1_DONE = "pass1.done"         # content: fingerprint of the priors.json used in pass 1 (change redoes from matching)
@@ -285,6 +293,34 @@ def mapper_stop(args) -> list[str]:
     if args[0] not in (CMD_MAPPER, CMD_PRIOR_MAPPER) or "--input_path" in have:      # (finishing a given model: not measured)
         return []
     return [x for k, v in MAPPER_STOP.items() if k not in have for x in (k, v)]
+
+
+def note_time(col: Path, args, seconds: float) -> None:
+    """Add one COLMAP command to colmap/times.jsonl (one line each, so an interrupted run keeps what it did). Label =
+    command and, for output inside colmap/, its folder: pass 1, pass 2, refine and recover use the same commands."""
+    label = str(args[0])
+    try:
+        if "--output_path" in args:
+            label += f" ({Path(args[list(args).index('--output_path') + 1]).relative_to(col).parts[0]})"
+    except (ValueError, IndexError):
+        pass
+    try:
+        with (col / TIMES).open("a", encoding="utf-8") as f:
+            f.write(json.dumps({"step": label, "s": round(seconds, 1)}) + "\n")
+    except OSError:                                   # a note only
+        pass
+
+
+def time_summary(col: Path) -> dict[str, float]:
+    """Seconds per step from colmap/times.jsonl, longest first."""
+    out: dict[str, float] = {}
+    try:
+        for line in (col / TIMES).read_text(encoding="utf-8").splitlines():
+            d = json.loads(line)
+            out[d["step"]] = round(out.get(d["step"], 0.0) + d["s"], 1)
+    except (OSError, ValueError, KeyError):
+        pass
+    return dict(sorted(out.items(), key=lambda kv: -kv[1]))
 
 
 def colmap_exe(ctx: StageContext) -> str | None:
@@ -447,6 +483,15 @@ def refine_schedule_for(schedule: list[float], worst_px: float | None, auto: boo
         pre.append(round(e))
         e /= 2
     return pre + sch
+
+
+def skip_wide_rounds(schedule: list[float], before: dict, blocks: list) -> list[float]:
+    """Refinement rounds without the wide ones when nothing is off: they exist to pull two visits of a place together, and
+    here no group of images is off and at most 1% of the same-place pairs are over 10 px (0.1% stay so after all rounds:
+    wrong matches. experiments/register_time)."""
+    if blocks or not before.get("pairs") or before.get("over_10px_frac", 1.0) > 0.01:
+        return schedule
+    return [e for e in schedule if e <= 10] or schedule[-1:]
 
 
 def _recover_settings(rc) -> dict:
@@ -820,6 +865,19 @@ class Register(Stage):
     def run(self, ctx: StageContext) -> StageResult:
         if import_spec(ctx):
             return self._run_import(ctx)
+        t0 = time.time()
+        self._t = 0.0                             # seconds in COLMAP in this run
+        res = self._run_colmap(ctx)
+        col = ctx.paths.colmap
+        if col.is_dir():
+            note_time(col, [OTHER], max(0.0, time.time() - t0 - self._t))
+        if res.ok and (col / INFO).exists():
+            secs = time_summary(col)
+            schemas.write_json(col / INFO, {**schemas.read_json(col / INFO), "seconds": secs})
+            ctx.log(f"time: {sum(secs.values()) / 60:.0f} min: " + ", ".join(f"{k} {v / 60:.1f}" for k, v in secs.items()))
+        return res
+
+    def _run_colmap(self, ctx: StageContext) -> StageResult:
         p = ctx.paths
         exe = colmap_exe(ctx)
         if not exe or not Path(exe).exists():
@@ -874,7 +932,11 @@ class Register(Stage):
 
         def colmap(*args) -> runner.ToolResult:
             ctx.log(f"COLMAP {args[0]}")
-            return runner.run([exe, *args, *mapper_stop(args)], log_file=tool_log)
+            t = time.time()
+            r = runner.run([exe, *args, *mapper_stop(args)], log_file=tool_log)
+            self._t += time.time() - t
+            note_time(col, args, time.time() - t)
+            return r
 
         mk = {n: col / n for n in (MATCH_DONE, PASS1_DONE, CAND_DONE, VERIFY_DONE, MAPPER_DONE, REFINE_DONE,
                                    RECOVER_DONE, SELF_DONE)}
@@ -1005,6 +1067,7 @@ class Register(Stage):
             # several cameras/lenses or photos held both ways: one camera per image (COLMAP skips images whose size
             # differs from a shared camera), folded into one camera per group by split_photo_cameras
             single = "0" if ncam > 1 else "1"
+            (col / TIMES).unlink(missing_ok=True)
             r = colmap(CMD_FEATURES, "--database_path", db, "--image_path", p.frames,
                        OPT_SINGLE_CAMERA, single, OPT_CAMERA_MODEL, rc.camera_model, *map(str, rc.extract_args))
             if not r.ok:
@@ -1421,8 +1484,7 @@ class Register(Stage):
                     r = colmap(CMD_MATCHES_IMPORTER, "--database_path", db, OPT_MATCH_LIST, col / STRATA_PAIRS,
                                OPT_MATCH_TYPE, "pairs", *MA)
             else:
-                r = colmap(CMD_SPATIAL, "--database_path", db, OPT_SPA_MAX_DIST, str(rc.verify_max_distance),
-                           OPT_SPA_MAX_NN, str(rc.verify_max_neighbors), OPT_SPA_IGNORE_Z, "1", *MA)
+                r = self._spatial(ctx, colmap, priors, frames, cinfo)
             if not r.ok:
                 return StageResult(False, f"candidate pair matching failed (code {r.code}). rerun to resume")
             cinfo["seconds"] = round(time.time() - t0, 1)
@@ -1463,6 +1525,35 @@ class Register(Stage):
             except Exception:  # noqa: BLE001
                 pass
         return out
+
+    def _spatial(self, ctx, colmap, priors: dict, frames: list, cinfo: dict) -> runner.ToolResult:
+        """Candidates "spatial". When pass 1 gives viewing directions, the same pairs go to matches_importer without those
+        that look more than FACING_DEG apart (they hardly ever match, experiments/register_time); else spatial_matcher."""
+        p, rc = ctx.paths, ctx.project.cfg.register
+        MA = [str(a) for a in rc.match_args]
+        names = sorted(f.name for f in frames)
+        try:
+            kw = {"order": names, "interp_max_gap": 2 * rc.pass1_stride} if rc.pass1_stride > 1 else {}
+            ref = pair_verify.load_reference(p.colmap / SPARSE_PASS1, priors, max_far_m=rc.verify_max_far_m,
+                                             level=rc.gimbal_level, **kw)
+            every = strata.nearest_pairs(strata.priors_positions(priors, names), rc.seq_overlap, rc.verify_max_distance,
+                                         rc.verify_max_neighbors)
+            size = Counter(ref.group.values())         # a short piece of pass 1 can be fitted to the route turned
+            pairs = strata.drop_facing_away(every, [ref.poses[n][0] if size[ref.group.get(n)] >= FACING_MIN else None
+                                                    for n in names], FACING_DEG)
+        except Exception as e:  # noqa: BLE001
+            ctx.log(f"viewing directions of pass 1 not usable ({e}) -> all candidate pairs")
+            every = pairs = []
+        if len(pairs) == len(every):
+            return colmap(CMD_SPATIAL, "--database_path", p.db, OPT_SPA_MAX_DIST, str(rc.verify_max_distance),
+                          OPT_SPA_MAX_NN, str(rc.verify_max_neighbors), OPT_SPA_IGNORE_Z, "1", *MA)
+        cinfo.update({"nearest": len(every), "pairs": len(pairs), "facing_deg": FACING_DEG})
+        ctx.log(f"candidate pairs: {len(pairs)}, without {len(every) - len(pairs)} looking more than {FACING_DEG}° apart in pass 1")
+        if not pairs:
+            return runner.ToolResult(0)
+        anchored.write_pairs_file(p.colmap / SPATIAL_PAIRS, names, pairs)
+        return colmap(CMD_MATCHES_IMPORTER, "--database_path", p.db, OPT_MATCH_LIST, p.colmap / SPATIAL_PAIRS,
+                      OPT_MATCH_TYPE, "pairs", *MA)
 
     def _map_unverified(self, ctx, colmap, priors: dict, stats: dict, pass1_dir: Path) -> dict | StageResult:
         """Pair verification skipped after a strided pass 1: map every image on db.db (pose_prior_mapper, then
@@ -1820,6 +1911,9 @@ class Register(Stage):
         if len(schedule) > len(rc.refine_schedule):
             ctx.log(f"revisit refinement start tolerance widened: worst offset {worst} px -> "
                     f"{' -> '.join(f'{v:g}' for v in schedule)} px (offsets above tolerance can't be merged)")
+        elif rc.refine_auto_start and len(few := skip_wide_rounds(schedule, before, bl0)) < len(schedule):
+            ctx.log(f"revisit refinement: nothing is off, starting at {few[0]:g} px ({len(few)} of {len(schedule)} rounds)")
+            schedule = few
         for k, e in enumerate(schedule, 1):
             tri, ba = work / f"it{k}_tri", work / f"it{k}_ba"
             tri.mkdir()

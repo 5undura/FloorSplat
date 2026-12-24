@@ -38,6 +38,11 @@ listed under "Upgrading" in that release.
   (COLMAP's default never does). A public section of 1,100 images took 16 min instead of 45 min on one CPU core, four sections of 280 to
   1,100 images kept every image and the camera error (experiments/mapper_speed). Not yet timed on the PC or on a building. Finished
   sections are not redone; to go back, set both options to 0 in `register.mapper_args`.
+- register: seconds of every step in `colmap/times.jsonl`, their sums in `register.json` `seconds` and in the log.
+- register: candidate pairs whose images look more than 90° apart in pass 1 are not matched. On a public section of 1,100 images
+  18% fewer pairs with the same camera error (experiments/register_time). `register.matcher: exhaustive` still matches all.
+- register: when the revisits already fit, revisit refinement runs 2 rounds instead of 5 (all of them with
+  `refine_auto_start: false`).
 - link and the seam and loop repairs: bundle adjustment on Ceres stops once an iteration lowers the cost by less than a millionth.
   COLMAP's default never stops for that reason. On a public flat (2,140 images, CPU) it took 103 s instead of 235 s, or 176 s
   instead of 967 s from a bad start, with the same error against the sensor (experiments/ba_stop). Not yet timed on a building.

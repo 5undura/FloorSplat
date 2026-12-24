@@ -241,7 +241,7 @@ Order: frame extraction → (route positions) → registration → diagnosis (dr
   (On real test corridors 1 and 2, retries gave the same numbers and took 2–3 hours each.) For the old behavior, `fold_retries: 2`. The ranges are in `register.json` `pass2_attempts` `fold.segments`
 - **Revisit refinement (on by default, `refine_revisits: true`)**: fixes double images, where two visits to the same place in one video do not line up and objects appear twice.
   After pass 2, all distant pairs are checked again with the pass-2 model, keeping only "same place" pairs (the 3D positions of the same feature within 0.6 m) and **dropping look-alike different places** such as evacuation plans and signs,
-  then triangulation + BA are run 5 times with tolerance 80 → 40 → 20 → 10 → 4 px (intrinsics fixed) → aligned to the original coordinates → `colmap\sparse_refined\0`.
+  then triangulation + BA are run 5 times with tolerance 80 → 40 → 20 → 10 → 4 px (intrinsics fixed; only the last two when nothing is off) → aligned to the original coordinates → `colmap\sparse_refined\0`.
   It is not used if the error of the revisited pairs gets worse. Log: "revisit refinement: … median error A -> B px". Done by hand on test corridor 1: about 25 min, 33 → 0.9 px.
   To turn off: `refine_revisits: false`.
   **To only refine a project that is already registered**: move that section's `data` folder aside (rename it) and run `floorsplat run <project> --section <section> --until register` → registration is skipped and only refinement + undistortion run.

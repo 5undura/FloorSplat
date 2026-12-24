@@ -77,7 +77,7 @@ Default `auto`. Values: 12gb / 16gb / 24gb / 32gb / 4gb / 6gb / 8gb / auto. auto
 | `vocab_tree` | `null` |  | vocabulary tree file (if missing COLMAP downloads it; offline -> retry without loop detection) |
 | `pair_verify` | `true` |  | Two-pass registration + pair verification with walking-route poses (only with position priors. experiments/prior_matching/RESULTS.md). Pass 1: seq_overlap pairs before/after + pose_prior_mapper -> add candidate pairs (spatial; exhaustive if matcher=exhaustive) -> delete pairs inconsistent with pass-1 poses in a DB copy -> pass 2 -> level and refit to priors. Off = old single pass |
 | `verify_max_distance` | `12.0` |  | candidate pairs: within this distance (m) of prior position (6 m·80 frames too few, 8 m works) |
-| `verify_max_neighbors` | `300` |  | candidate pairs: max nearest frames per image (COLMAP does not accept 0) |
+| `verify_max_neighbors` | `300` |  | candidate pairs: max nearest frames per image (COLMAP does not accept 0). Of these, pairs looking over 90° apart in pass 1 are not matched |
 | `candidates` | `spatial` | spatial / strata | Candidate pair selection (ignored if matcher=exhaustive). spatial = spatial_matcher, verify_max_neighbors nearest. strata = all within strata_near_m by position prior + beyond that, up to verify_max_distance, 1 in strata_every per strata_band_m band -> matches_importer (colmap/strata.py, SPEED.md section 5) |
 | `strata_near_m` | `3.0` |  | see `candidates` |
 | `strata_band_m` | `3.0` |  | see `candidates` |
@@ -93,7 +93,7 @@ Default `auto`. Values: 12gb / 16gb / 24gb / 32gb / 4gb / 6gb / 8gb / auto. auto
 | `refine_max_offset_m` | `0.6` |  | floor plan m. corridor 1's similar-looking other places (evac maps·signs) were over 1 m apart |
 | `refine_epi_keep_px` | `8.0` |  | far pairs lacking 3D points kept only if current-pose epipolar error is below this |
 | `refine_schedule` | `[80.0, 40.0, 20.0, 10.0, 4.0]` |  | tolerance per iteration (px) |
-| `refine_auto_start` | `true` |  | Automatic start tolerance: if the worst same-place group offset (median epipolar px) x 1.25 exceeds the first schedule value, prepend steps starting from it and halving (max refine_start_max_px). Two visits offset more than the tolerance can't be tied into one point by triangulation, so BA can't pull them together -> RTX 5090 test PC corridor 2: 411 px·88 px groups stayed as they were with an 80 px start (12-03) |
+| `refine_auto_start` | `true` |  | Automatic start tolerance: if the worst same-place group offset (median epipolar px) x 1.25 exceeds the first schedule value, prepend steps starting from it and halving (max refine_start_max_px). Two visits offset more than the tolerance can't be tied into one point by triangulation, so BA can't pull them together -> RTX 5090 test PC corridor 2: 411 px·88 px groups stayed as they were with an 80 px start (12-03). And the other way: when no group is off and at most 1% of the pairs are over 10 px, the steps over 10 px are left out (experiments/register_time) |
 | `refine_start_max_px` | `640.0` |  | see `refine_auto_start` |
 | `gimbal_level` | `true` |  | level the model assuming the horizon is kept level (gimbal). Off for hand-tilted videos |
 | `pass1_stride` | `3` |  | Speed (experiments/e2e_v4/SPEED.md). Pass 1 only needs reference poses for pair verification, so register every Nth frame and interpolate between pass-1 pose_prior_mapper every N frames (1 = all, old). In-between frames interpolated within the same model (gap <= 2N only) |

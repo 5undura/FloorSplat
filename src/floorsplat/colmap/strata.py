@@ -63,3 +63,28 @@ def priors_positions(priors: dict, names: list[str]) -> np.ndarray:
     """priors.json -> positions in name order (nan if none)."""
     m = {f["image"]: f["xyz"] for f in priors.get("frames", [])}
     return np.array([m.get(nm, [np.nan, np.nan, np.nan]) for nm in names], float)
+
+
+def nearest_pairs(P: np.ndarray, seq_overlap: int, max_distance: float, max_neighbors: int) -> list[tuple[int, int]]:
+    """The pairs spatial_matcher would add after sequential_matcher: each image with its max_neighbors nearest by
+    horizontal distance (either side may pick), up to max_distance; pairs within seq_overlap images are matched already."""
+    P = np.asarray(P, float)[:, :2]
+    ok = np.flatnonzero(~np.isnan(P).any(axis=1))
+    out = set()
+    for i in ok:
+        d = np.linalg.norm(P[ok] - P[i], axis=1)
+        near = ok[np.argsort(d, kind="stable")][:max_neighbors + 1]           # + 1: the image itself
+        near = near[np.linalg.norm(P[near] - P[i], axis=1) <= max_distance]
+        out |= {(int(min(i, j)), int(max(i, j))) for j in near if abs(i - j) > seq_overlap}
+    return sorted(out)
+
+
+def drop_facing_away(pairs: list[tuple[int, int]], R_wc: list, max_deg: float) -> list[tuple[int, int]]:
+    """Without the pairs whose viewing directions (pass-1 poses, None = unknown, kept) differ by more than max_deg: SIFT
+    does not match one surface from so different sides, and a pair that matched anyway would be a look-alike."""
+    if not pairs:
+        return []
+    z = np.array([np.full(3, np.nan) if R is None else np.asarray(R)[:, 2] for R in R_wc])
+    a = np.array(pairs)
+    cos = (z[a[:, 0]] * z[a[:, 1]]).sum(axis=1)
+    return [p for p, c in zip(pairs, cos) if not c < math.cos(math.radians(max_deg))]

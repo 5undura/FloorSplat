@@ -108,7 +108,9 @@ class RegisterCfg:
     pair_verify: bool = True
     # candidate pairs: within this distance (m) of prior position (6 m·80 frames too few, 8 m works)
     verify_max_distance: float = 12.0
-    verify_max_neighbors: int = 300    # candidate pairs: max nearest frames per image (COLMAP does not accept 0)
+    # candidate pairs: max nearest frames per image (COLMAP does not accept 0). Of these, pairs looking over 90° apart in
+    # pass 1 are not matched
+    verify_max_neighbors: int = 300
     # Candidate pair selection (ignored if matcher=exhaustive). spatial = spatial_matcher, verify_max_neighbors nearest.
     # strata = all within strata_near_m by position prior + beyond that, up to verify_max_distance, 1 in strata_every
     # per strata_band_m band -> matches_importer (colmap/strata.py, SPEED.md section 5)
@@ -152,7 +154,8 @@ class RegisterCfg:
     # Automatic start tolerance: if the worst same-place group offset (median epipolar px) x 1.25 exceeds the first
     # schedule value, prepend steps starting from it and halving (max refine_start_max_px). Two visits offset more than
     # the tolerance can't be tied into one point by triangulation, so BA can't pull them together -> RTX 5090 test PC
-    # corridor 2: 411 px·88 px groups stayed as they were with an 80 px start (12-03)
+    # corridor 2: 411 px·88 px groups stayed as they were with an 80 px start (12-03). And the other way: when no group is
+    # off and at most 1% of the pairs are over 10 px, the steps over 10 px are left out (experiments/register_time)
     refine_auto_start: bool = True
     refine_start_max_px: float = 640.0
     # level the model assuming the horizon is kept level (gimbal). Off for hand-tilted videos
