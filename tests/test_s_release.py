@@ -94,7 +94,7 @@ def test_estimate_scales_with_frame_size_and_gpu(tmp_path, monkeypatch):
         else:
             (tmp_path / "s0" / "frames" / f"f_{k:05d}.jpg").write_bytes(b"x")
     e = preflight.estimate(pr, [("s0", "register"), ("s0", "train")])
-    assert abs(e.gb - (2.0 + 1.2) * 0.25) < 1e-6                     # 1/4 of 4K
+    assert abs(e.gb - (1.0 + 1.0 * 0.25 + 1.2)) < 1e-6      # images 1/4 of 4K; the feature database and PLYs stay
     assert abs(e.hours - (3.5 + 0.25 * 2.5)) < 1e-6                  # training x2.5 on an 8 GB card
     assert "8.0 GB GPU" in e.note or "8 GB GPU" in e.note
 

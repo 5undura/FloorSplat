@@ -234,6 +234,9 @@ def test_run_stops_early_when_a_section_has_no_room_on_the_plan(tmp_path, capsys
     (pr.root / "sections/a").mkdir(parents=True, exist_ok=True)
     schemas.write_json(pr.root / "sections/a/scope.json", {"version": 1, "rooms": ["r1"]})
     assert cli.unplaceable_sections(pr, todo) == ["b"]
+    assert cli.joins_by_images(pr, ["b"]) and not cli.joins_by_images(pr, ["a", "b"])       # images_first needs one place
+    pr.cfg.merge.room_hint_images_first = False
+    assert not cli.joins_by_images(pr, ["b"])
     pr.merged.mkdir(parents=True, exist_ok=True)
     for source, left in (("auto_beside", ["b"]), ("manual", [])):             # merge's own guess does not count
         schemas.write_json(pr.layout_json, {"sections": {"b": {"matrix_4x4": np.eye(4).tolist(), "source": source}}})

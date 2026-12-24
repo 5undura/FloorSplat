@@ -89,6 +89,15 @@ def test_joined_sections_replace_the_captured_room_placements(world, monkeypatch
     assert again == [("r3", pytest.approx(1.4 / 1.2, abs=0.03))] and lay["r3"]["source"] == "room_hint"
 
 
+def test_a_section_without_a_room_is_placed_with_the_group(world, monkeypatch):
+    """No captured room chosen for r3: its images join it, the rooms of the others put the group on the plan."""
+    got = {n: {"matrix": np.eye(4), "source": "auto_images" if n != "corr" else "auto_frame"} for n in NAMES}
+    lay = hinted(world)
+    del lay["r3"]
+    run(world, monkeypatch, got, lay)
+    assert off(lay["r3"]["matrix"], world[1], world[0]["r3"]) < 0.25
+
+
 def test_a_room_joined_at_a_look_alike_door_keeps_its_captured_room(world, monkeypatch):
     wrong = lp._sim(0.0, 1.0, tuple(1.2 * (lp._sim(143, 1, (0, 0), np.zeros(2))[:2, :2] @ [9.0, 0])), np.zeros(2))
     got = {"corr": {"matrix": np.eye(4), "source": "auto_frame"},

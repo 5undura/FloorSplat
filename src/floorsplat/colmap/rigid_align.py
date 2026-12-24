@@ -177,7 +177,8 @@ def align(d: dict, CB: np.ndarray, m_per_a: float = 1.0, tol: float = MAX_ERR, t
     fit = np.linalg.norm(s[:, None, None] * np.einsum("nij,nkj->nki", R, d["XB"][pick]) + t[:, None] - d["XA"][pick], axis=2).max(1)
     size = np.linalg.norm(d["XA"][pick] - d["XA"][pick].mean(1, keepdims=True), axis=2).max(1)
     hyp = np.flatnonzero(ok & (fit < 0.2 * size))
-    sub = {k: v[rng.permutation(len(key))[:1500]] for k, v in d.items()}
+    some = rng.permutation(len(key))[:1500]                   # one draw for all fields: drawn per field, no row belonged together
+    sub = {k: v[some] for k, v in d.items()}
     n1 = np.array([(errors(sub, s[h], R[h], t[h]) < 2 * tol).sum() for h in hyp])
     cand = []
     for h in hyp[np.argsort(-n1, kind="stable")][:60]:
@@ -205,6 +206,20 @@ def align(d: dict, CB: np.ndarray, m_per_a: float = 1.0, tol: float = MAX_ERR, t
     if not best:
         return None, {**rec, "reason": "no similarity fits three matches"}
     best.sort(key=lambda b: -b[0])
+    if not any(elsewhere(o, best[0]) for o in best[1:]):
+        # with many matches the 60 best starts are all the same place, and a second one with 64% of its votes went
+        # unreported (12-23, a room and its copy): look once more among the matches the best place does not explain
+        left = np.flatnonzero(errors(d, *best[0][1:4]) >= 2 * tol)
+        if len(left) >= MIN_PAIR and len(hyp):
+            dl = {k: v[left] for k, v in d.items()}
+            some = rng.permutation(len(left))[:1500]
+            sub = {k: v[some] for k, v in dl.items()}
+            n2 = np.array([(errors(sub, s[h], R[h], t[h]) < 2 * tol).sum() for h in hyp])
+            for h in hyp[np.argsort(-n2, kind="stable")[:3]]:
+                s1, R1, t1 = _refine(dl, s[h], R[h], t[h], tol)
+                inl = errors(d, s1, R1, t1) < tol
+                best.append((_votes(d, inl), s1, R1, t1, inl))
+        best.sort(key=lambda b: -b[0])
     v, s1, R1, t1, inl = best[0]
     S = np.eye(4)
     S[:3, :3], S[:3, 3] = s1 * R1, t1

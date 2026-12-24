@@ -145,3 +145,29 @@ def test_room_aspect():
         {"id": "b", "box": {"center": [0, 9], "size": [5, 4]}, "floor_z": 0, "ceiling_z": 2.7}], "doors": []})
     assert room_aspect(plan.rooms[0]) == pytest.approx(14 / 3, rel=0.01)
     assert room_aspect(plan.rooms[1]) < 2.5
+
+
+def test_corridor_width_does_not_take_the_room():
+    """12-23: without section, a 2.4 m corridor filmed with a 6 m room was "measured" as their median, 4.2 m."""
+    sp = {"corridor": box_planes(w=2.4), "room": box_planes(w=6.0, cx=20.0, room="B")}
+    ref = {"corridor": (5.0, 0.0), "room": (20.0, 0.0)}
+    it = kl.measure({"kind": "corridor_width", "value_m": 2.4}, sp, ref, 1.0)
+    assert it["k"] == pytest.approx(1.0, abs=1e-6) and "room" not in it["how"]
+    only = kl.measure({"kind": "corridor_width", "value_m": 6.0}, {"room": sp["room"]}, ref, 1.0)
+    assert only["k"] == pytest.approx(1.0, abs=1e-6)                    # nothing corridor-shaped: as before
+
+
+@pytest.mark.parametrize("entry", [{"kind": "points", "value_m": 2.0, "where": [[0, 0], [1.6, 0]]},
+                                   {"kind": "door_height", "value_m": 2.0, "model_m": 1.6}])
+def test_merging_again_keeps_the_size(tmp_path, entry):
+    """12-23: without building_factor, a length read off building.ply was divided by the factor it had made itself, so
+    every further merge made the building 1.25x larger while the log said +0.0%."""
+    pr, P = _with_planes(tmp_path, "measured", [entry], k=1.0)
+    for _ in range(3):
+        assert run_merge(pr)[0].ok
+        sc = schemas.read_json(pr.layout_json)["scale"]
+        assert sc["factor"] == pytest.approx(1.25, rel=1e-4)
+    known = pr.cfg.scale.known_length                     # read again off the new building.ply: a new entry
+    known[0] = {"kind": "points", "value_m": 2.2, "where": [[0, 0], [2.0, 0]]}
+    assert run_merge(pr)[0].ok
+    assert schemas.read_json(pr.layout_json)["scale"]["factor"] == pytest.approx(1.25 * 1.1, rel=1e-4)

@@ -78,18 +78,29 @@ def test_finds_the_similarity_among_wrong_matches(pair, tmp_path):
     assert 0.25 < rec["share"] < 0.55 and rec["resid_cm"]["rms"] < 3
 
 
+def test_finds_the_similarity_with_one_match_in_ten_right(pair, tmp_path):
+    """The cheap first scoring drew other rows for every field, so it ranked by nothing and 60 starts were taken blindly (12-23)."""
+    A, B, truth, rng = pair
+    C = np.array([im.center for im in B.images.values()])
+    S, rec = ra.align(ra.correspondences(_db(tmp_path / "db.db", A, B, 0.9, rng), A, B), C)
+    assert np.abs((C @ S[:3, :3].T + S[:3, 3]) - (C @ truth[:3, :3].T + truth[:3, 3])).max() < 0.03 and rec["votes"] > 300
+
+
 def test_random_matches_get_few_votes(pair, tmp_path):
     A, B, _, rng = pair
     _, rec = ra.align(ra.correspondences(_db(tmp_path / "db.db", A, B, 1.0, rng), A, B), np.zeros((1, 3)))
     assert rec.get("votes", 0) < sr.RIGID_VOTES
 
 
-def test_look_alike_places_are_reported(pair, tmp_path):
-    """Half of A's points also exist 5 m away (a second, identical room): both places collect votes."""
+@pytest.mark.parametrize("keep", [1.0, 0.65])
+def test_look_alike_places_are_reported(pair, tmp_path, keep):
+    """Half of A's points also exist 5 m away (a second, identical room): both places collect votes. keep 0.65: the second
+    place has fewer matches, so none of the 60 best starts lead there (12-23: a room and its copy, rival 0 reported)."""
     A, B, truth, rng = pair
     db = _db(tmp_path / "db.db", A, B)
     d = ra.correspondences(db, A, B)
-    far = {k: v.copy() for k, v in d.items()}
+    near = rng.random(d["pb"].max() + 1)[d["pb"]] < keep
+    far = {k: v[near].copy() for k, v in d.items()}
     far["XA"] = far["XA"] + [5.0, 0, 0]
     far["ta"] = far["ta"] - np.einsum("nij,j->ni", far["Ra"], [5.0, 0, 0])
     far["a"], far["pa"] = far["a"] + 100, far["pa"] + 10000
@@ -148,6 +159,25 @@ def test_link_uses_the_rigid_alignment_before_registering_images(tmp_path, monke
         assert bool(IA["rigid"][0].get("rejected")) == (want is None)
         M = np.array(json.loads(pr.link_json.read_text())["sections"]["room"]["matrix_4x4"])
         assert np.allclose(M, TRUE_ROOM, atol=1e-5)
+
+
+def test_link_does_not_attach_one_by_one_between_look_alikes(tmp_path, monkeypatch, pair):
+    """12-23, a room and its copy 3 m apart: refused as look-alike, then image_registrator split the images over both and
+    link took the mean (0.5 m off, not marked weak)."""
+    import json
+    from test_q_link_joint import TRUE_ROOM, fake_colmap, make_two_sections
+    from floorsplat.stages.base import StageContext
+    from floorsplat.stages.link import Link
+    pr = make_two_sections(tmp_path / "p")
+    calls = []
+    monkeypatch.setattr("floorsplat.colmap.runner.run", fake_colmap(pr, calls))
+    monkeypatch.setattr(ra, "linked_images", lambda db, A, B: {"room__x"})
+    monkeypatch.setattr(ra, "correspondences", lambda *a: {})
+    two = {"votes": 200, "rival": 180, "images_b": 9, "images_a": 5, "share": 0.52, "spread_m": 1.2, "matches": 400}
+    monkeypatch.setattr(ra, "align", lambda *a, **kw: (TRUE_ROOM.copy(), dict(two)))
+    assert Link().run(StageContext(pr, None, None, lambda m: None)).ok
+    IA = json.loads((pr.link / "init_align.json").read_text())["room"]
+    assert "image_registrator" not in calls and IA["weak"] and "look alike" in IA["attempts"][0]["rejected"]
 
 
 def test_linked_images(pair, tmp_path):

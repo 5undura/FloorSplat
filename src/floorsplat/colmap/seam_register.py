@@ -637,9 +637,14 @@ def _rigid(work: Path, db: Path, img_b: Path, mb: cmodel.Model, nb: list[str], i
         return None, rec
     why = rigid_refusal(rec, opts.min_images)
     if why:
-        rec["look_alike"] = rec["votes"] >= RIGID_VOTES and rec["rival"] >= RIGID_RIVAL * rec["votes"]
+        rec["look_alike"] = look_alike(rec)
         return None, {**rec, "reason": why}
     return S, rec
+
+
+def look_alike(rec: dict) -> bool:
+    """Two places fit almost equally well. Attaching images one by one would pick one, or split them over both (also link)."""
+    return rec["votes"] >= RIGID_VOTES and rec["rival"] >= RIGID_RIVAL * rec["votes"]
 
 
 def rigid_refusal(rec: dict, min_images: int = RIGID_IMAGES) -> str | None:

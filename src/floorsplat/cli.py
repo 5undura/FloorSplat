@@ -714,7 +714,10 @@ def cmd_run(a) -> int:
         print(f"  then `floorsplat check {shell_path(a.folder)}`")
         return 2
     lost = unplaceable_sections(p, todo)
-    if lost:
+    if lost and joins_by_images(p, lost):
+        print(f"note: no room chosen for {', '.join(lost)}: merge can place it only if its images match another section. "
+              "If not, merge stops there (section work is kept) and asks for the room")
+    elif lost:
         print(f"cannot run: merge would stop after all the section work: no room chosen for {', '.join(lost)}")
         print("  -> this project has a floor plan, so each video needs its room: GUI \"Which room is this video?\", or "
               "rooms: [<room id>] under the section in project.yaml")
@@ -795,6 +798,13 @@ def unplaceable_sections(p: Project, todo: list[tuple[str, str]]) -> list[str]:
         if not (by_hand or route or room or paths_in_plan_coords(paths)):
             out.append(sec.name)
     return out
+
+
+def joins_by_images(p: Project, lost: list[str]) -> bool:
+    """merge.room_hint_images_first can attach sections without a room to the others from their images, as long as one
+    section has a place on the plan (stages/merge.images_first)."""
+    m = p.cfg.merge
+    return m.room_hint and m.auto_place and m.room_hint_images_first and len(lost) < len(list(p.sections()))
 
 
 def trainer_problems(p: Project, stages: set[str]) -> list[str]:

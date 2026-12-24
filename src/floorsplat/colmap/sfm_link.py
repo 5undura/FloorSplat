@@ -19,8 +19,8 @@ Steps (each leaves its result in the work folder; a rerun continues from the las
              door_radius, the side being placed room_radius, both thinned) all x all. matches_importer.
  4 init      sections in breadth-first order from the reference: fixed poses of the placed sections near the
              section's contacts -> point_triangulator. The section gets 3D points from its own poses too, and all
-             matches between the two vote for one similarity (rigid_align, 12-23). Too few agree: image_registrator
-             (3 rounds) -> sim3 from the registered images (rotation vote, then least squares with outliers
+             matches between the two vote for one similarity (rigid_align, 12-23). Two places fit: these pairs are
+             not used. Too few agree: image_registrator (3 rounds) -> sim3 from the registered images (rotation vote, then least squares with outliers
              removed). Still not good enough: one retry with broad pairs, else the start placement is kept ("weak").
  5 ba        every image at its placement -> point_triangulator -> bundle_adjuster (intrinsics fixed) ->
              point_triangulator (more points) -> bundle_adjuster.
@@ -48,7 +48,7 @@ import numpy as np
 from .. import plyio
 from . import database, rigid_align, runner
 from . import model as cm
-from .seam_register import RIGID_SPREAD, rigid_refusal, set_camera, thin
+from .seam_register import RIGID_SPREAD, look_alike, rigid_refusal, set_camera, thin
 
 SEP = "__"          # building image name = <section>__<section image name>
 MIN_TRACK_OBS = 20  # an image counts as registered with at least this many triangulated observations
@@ -787,7 +787,11 @@ def _align_one(n, order, cur, C, S, P0, start, opts, work, col, write_init, matc
                 why = f"scale x{sc} vs start outside {lo}~{hi}"
             elif rec["spread_m"] < RIGID_SPREAD:
                 why = f"matched points spread {rec['spread_m']} m < {RIGID_SPREAD} m"
-        rigid_log.append({**rec, **({"rejected": why} if why else {})})
+        two = M is not None and look_alike(rec)
+        rigid_log.append({**rec, **({"rejected": why} if why else {}), **({"look_alike": True} if two else {})})
+        if two:
+            log(f"{n}: not attached from these images ({why})")
+            return None, rigid_log[-1]
         if why:
             log(f"{n}: rigid alignment not used ({why}); registering its images one by one")
             return None, rec
@@ -819,6 +823,10 @@ def _align_one(n, order, cur, C, S, P0, start, opts, work, col, write_init, matc
             if not opts.keep_work:
                 shutil.rmtree(w, ignore_errors=True)
             return M, f, f["inliers"]
+        if f.get("look_alike"):     # one by one, half the images went to each place and their mean was taken (12-23: 0.5 m off)
+            if not opts.keep_work:
+                shutil.rmtree(w, ignore_errors=True)
+            return None, None, 0
         src, best, best_dir = w / "tri0", 0, None
         for k in range(1, 4):
             rd = w / f"reg{k}"
@@ -871,7 +879,8 @@ def _align_one(n, order, cur, C, S, P0, start, opts, work, col, write_init, matc
             match(broad_pairs(n, placed, P0, opts), f"broad_{n}")
             broad_matched = True
         M, f, got = attempt(tag, cts)
-        why = None if (f or {}).get("method") == "rigid" else judge_fit(f, M, start[n], opts)
+        why = (None if (f or {}).get("method") == "rigid" else rigid_log[-1]["rejected"] if rigid_log[-1].get("look_alike")
+               else judge_fit(f, M, start[n], opts))
         rec["attempts"].append({"tag": tag, "registered": got, "fit": f, "rejected": why,
                                 "vs_start": None if M is None else compare(M, start[n])})
         if why is None:

@@ -5,7 +5,7 @@ scale.known_length (project.yaml, optional. Without it, merge works as before = 
 estimate):
   - {kind: corridor_width, value_m: 2.41, section: corridor1 (optional), where: [x, y] (optional, floor-plan coords)}
       corridor width = distance between the two facing fitted walls around where (without where: median camera-center
-      spot of that section).
+      spot of that section; without section either: only corridor-shaped sections).
   - {kind: ceiling_height, value_m: 2.65, section?, where?}
       ceiling height = distance between the fitted floor and ceiling planes (those covering where, else covering the
       camera median spot).
@@ -177,6 +177,8 @@ def measure(entry: dict, sec_planes: dict, sec_ref: dict, current_factor: float)
             r = corridor_width(pl, xy) if kind == "corridor_width" else ceiling_height(pl, xy)
             if r:
                 vals.append((s, r))
+        if kind == "corridor_width" and not entry.get("section") and not entry.get("where"):
+            vals = [v for v in vals if is_corridor(v[0], sec_planes[v[0]], sec_ref[v[0]])] or vals     # not the rooms' width
         if not vals:
             out["error"] = ("not measurable from fitted planes (no wall pair / floor-ceiling pair around that spot; "
                             "check walls/planes.json or use model_m)")

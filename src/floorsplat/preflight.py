@@ -1,9 +1,10 @@
 """Before `floorsplat run`: rough time and disk estimate for the stages about to run, and a free-space check.
 
 Rates are from the 5th scan on an RTX 5090 (5 sections, 7,192 4K images; docs/TECH_REPORT.md 4-4) and are only a
-guide. Disk is scaled by frame megapixels (1080p ~1/4 of 4K), training time by a rough GPU class factor (gpu_factor). COLMAP registration grows faster than linearly with image count: below 1,000 images
+guide. Disk for images is scaled by frame megapixels (1080p ~1/4 of 4K); splat files and the feature database are not
+(as many splats and features whatever the frame size, 12-23). Training time is scaled by a rough GPU class factor (gpu_factor). COLMAP registration grows faster than linearly with image count: below 1,000 images
 per section it is scaled by (n / 1,000)^2 (12-16 PC check: 236 / 300 images took 7 / 9 min, the linear rate said 50 /
-63 min). Disk rates were checked against final_v3 the same day (docs/PC_VALIDATION.md 3).
+63 min). Disk rates were checked against final_v3 the same day (4K).
 """
 from __future__ import annotations
 
@@ -30,7 +31,10 @@ MARGIN = 1.15                        # ask for 15% more than the estimate
 REF_MP = 3840 * 2160 / 1e6           # rates were measured on 4K frames
 PIX_MAX = 8.0                         # time scale cap for very large frames (48 MP photos = 5.8 x 4K)
 GPU_STAGES = {"train", "finetune", "joint"}
-DISK_BY_PIXELS = {"extract", "register", "register_external", "train", "fill", "finetune", "link", "link_keep", "joint"}
+# share of a stage's disk that is images. The rest does not shrink with smaller frames: splat PLYs (~150 B per splat) and
+# COLMAP's features (152 B each; it reduces large images first, so a 1080p frame has about as many as a 4K one: 11,000 and
+# 13,000 on test images). Half of register is a rough split. Before, 1080p was estimated at a quarter of everything
+PIXEL_SHARE = {"extract": 1.0, "register": 0.5, "register_external": 0.5}
 
 
 def gpu_factor(vram_gb: float | None) -> float:
@@ -149,7 +153,6 @@ def estimate(project, todo: list[tuple[str, str]]) -> Estimate:
     total = sum(imgs.values())
     mp = {s.name: frame_megapixels(s, sp, project.root) for s, sp in project.sections()}
     pix = {k: min(PIX_MAX, max(0.05, (v or REF_MP) / REF_MP)) for k, v in mp.items()}
-    pix_all = (sum(pix[k] * imgs[k] for k in imgs) / total) if total else 1.0
     from . import gpu
     vram = gpu.detect_vram_gb()
     gf = gpu_factor(vram)
@@ -175,8 +178,8 @@ def estimate(project, todo: list[tuple[str, str]]) -> Estimate:
             h *= n / 1000                     # superlinear below 1,000 images (module docstring)
         if st in GPU_STAGES:
             h *= gf
-        if key in DISK_BY_PIXELS:
-            g *= pix_all if sec == "*" else pix.get(sec, 1.0)
+        share = PIXEL_SHARE.get(key, 0.0)
+        g *= 1 - share + share * pix.get(sec, 1.0)
         acc[0] += max(0.0, h * n / 1000)      # never a negative estimate ("~-0.0 h")
         acc[1] += max(0.0, g * n / 1000)
     for st, (h, g) in per.items():

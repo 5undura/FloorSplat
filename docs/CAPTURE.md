@@ -82,8 +82,8 @@ capture, so treat the points below as precautions. `floorsplat check` opens ever
 read; after `floorsplat run <project> --until extract`, look at a few images in `sections/<name>/frames`.
 
 - **Codec**: H.264 ("Most Compatible" on iPhone) is the safe choice. H.265 / HEVC often does not play in the web
-  UI's video preview (the browser cannot decode it; the timeline still works). Whether extraction decodes it depends
-  on the OpenCV build: untested.
+  UI's video preview (the browser cannot decode it; the timeline still works). Extraction read made-up
+  HEVC `.mov` clips (8 and 10 bit, 4K, 90 degree tag, dropped frames) with the pip build of OpenCV; an iPhone's own file is untested.
 - **Rotation**: FloorSplat does not read the rotation tag itself; it uses the frames as OpenCV returns them. A
   test clip with a 90 degree tag came out upright; no phone clip was tried, so check that the extracted frames are upright. Keep one orientation for the whole clip.
 - **Frame rate**: new extractions record each kept frame's timestamp from the video (frames/done.json `times_s`),

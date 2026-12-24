@@ -134,10 +134,11 @@ The floor plan (left tools, evacuation-plan photo). With a space, registration i
       - {kind: corridor_width, value_m: 2.41, section: corridor1, where: [12.0, 3.5]}   # where = plan coordinates (if missing, the middle of the cameras)
       - {kind: door_height, value_m: 2.05, model_m: 1.93, building_factor: 0.95}        # door height needs a value measured on building.ply in a viewer
   ```
-  `model_m` and `points` are measured on building.ply, so also write that run's `merged\layout.json` `scale.factor` (1 if there was no size correction) as `building_factor`.
+  `model_m` and `points` are measured on building.ply, so also write that run's `merged\layout.json` `scale.factor` (1 if there was no size correction) as `building_factor` (left out: the factor at that time is used and kept for later merges; a changed value counts as a new reading).
+  Without a floor plan it is easier to give `section` than `where`. Without `section` too, corridor width is measured only in corridor-shaped sections, and ceiling height is the median of all sections → give `section` if ceilings differ.
   Re-running only `--rerun merge` is enough (no retraining). Result: the log line "scale from n tape measurements: x…", and in `layout.json` `scale.known_length.items`,
   for each item the length before correction (`model_m`), after (`after_m`) and the remaining difference (`resid_pct`). Items that could not be measured get `error` (e.g. no fitted wall pair at that spot) → the rest are used; if none can be measured, the old method is used.
-- Size check between sections (always on): after merge, the ceiling height of each section (and the corridor width of sections with corridor in their name) is measured; a difference over 2% gives a red warning in the report
+- Size check between sections (always on): after merge, the ceiling height of each section (and the corridor width of corridor-shaped sections) is measured; a difference over 2% gives a red warning in the report
   (`layout.json` `scale.consistency`). Within one floor of a building the ceiling height should be nearly the same → a difference points to a seam alignment or scale-cue problem.
 
 ## 6. Draw the route (optional)

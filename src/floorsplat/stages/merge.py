@@ -447,14 +447,26 @@ def _known(project, sp: dict, ref: dict, log) -> dict | None:
     entries = project.cfg.scale.known_length or []
     if not entries:
         return None
-    cur = 1.0
+    cur, seen = 1.0, []
     if project.layout_json.exists():          # last merge result (for items without building_factor)
         try:
             ps = schemas.read_json(project.layout_json).get("scale") or {}
             cur = float(ps.get("factor") or 1.0) if ps.get("applied") else 1.0
+            seen = [it for it in (ps.get("known_length") or {}).get("items") or [] if it.get("building_factor_used")]
         except Exception:  # noqa: BLE001
-            cur = 1.0
-    items = [kl.measure(e, sp, ref, cur) for e in entries]
+            cur, seen = 1.0, []
+
+    def factor(e: dict) -> float:
+        """An entry merge already used was read off an earlier building.ply: keep that one's factor. With the current
+        factor, which that entry itself made, the building grew again on every merge (12-23)."""
+        num = e.get("model_m")                     # the record replaces model_m by the length before correction
+        for it in seen:
+            f = float(it["building_factor_used"])
+            if all(it.get(k) == v for k, v in e.items() if k != "model_m") and (
+                    num is None or abs(float(it["model_m"]) * f - num) < 1e-4 * f):
+                return f
+        return cur
+    items = [kl.measure(e, sp, ref, factor(e)) for e in entries]
     for it in items:
         if it.get("error"):
             log(f"warning: tape {it['kind']} {it['value_m']} m: {it['error']}")
