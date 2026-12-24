@@ -1,4 +1,4 @@
-"""Cut the sections out of ADVIO videos 13 to 19 (z/<n>/advio-<n>/iphone) and write w/p/project.yaml. Then: floorsplat run --only extract,register.
+"""Cut the sections out of ADVIO videos 13 to 19 (z/<n>/advio-<n>/iphone) and write w/p/project.yaml. Then: floorsplat run w/p --until register.
 Env COLMAP."""
 import subprocess,numpy as np,yaml,os
 S={13:[('a',5,25),('b',25,45),('c',64,78),('d',78,102),('e',102,126),('f',138,151)],

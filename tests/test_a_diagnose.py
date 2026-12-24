@@ -306,6 +306,15 @@ def test_diagnose_reports_block_one_stretch_off(tmp_path):
     assert any("one repeating stretch off" in w for w in d["warnings"])
 
 
+def test_diagnose_reports_a_bent_section(tmp_path, monkeypatch):
+    from floorsplat.colmap import bend
+    p, ctx = setup(tmp_path)
+    monkeypatch.setattr(bend, "check", lambda m, d: {"bend_deg": 12.0, "bent": True, "support": 0.5, "at": "f_00031_000300.jpg"})
+    assert Diagnose().run(ctx).ok
+    d = json.loads(ctx.paths.diagnose.read_text(encoding="utf-8"))
+    assert d["bend"]["bent"] and any("may be bent" in w and "f_00031" in w for w in d["warnings"])
+
+
 def test_paired_jumps_long_frame_gaps_are_not_jumps():
     names, C = _walk()
     fr = np.arange(300) * 10

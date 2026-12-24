@@ -22,6 +22,11 @@ listed under "Upgrading" in that release.
   Setting `merge.auto_place_layout` (on). On 60 simulated rooms the true position was among the 5 candidates for
   28 of 30 rooms of different shapes and 24 of 30 identical rooms; not yet run on real sections.
 
+### Added: warning for a section that is bent
+- diagnose reads the vertical from door frames and wall corners in every image and warns when it changes by 4.5 degrees or more along the
+  section (`bend` in diagnose.json). In public corridor videos 7 of 11 bent registrations were found, with 1 false alarm in 13 straight
+  ones (a leaning wall). Nothing is corrected; turns about the vertical alone are not seen (experiments/bent_section).
+
 ### Changed after the paper runs of 2026-12-23
 - link: an initial alignment on which at least half of the images (50 or more, spread over 1 m) agree may differ from the
   start size by up to 2.5x (was 1.25x). The start size is a guess; a right placement of room3 was refused because of it.

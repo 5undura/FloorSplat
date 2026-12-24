@@ -45,6 +45,8 @@
   corridor; corridor 1 plain runs: one block of 200~400 images 4.4~4.6 m off, experiments/period_shift). Warning for
   blocks of 20+ images. find_paired_jumps also returns the moved-back positions (2~9 cm from the final model on the 5
   runs) for a later repair
+- bend (12-24, colmap/bend.py, report only): the vertical read from door frames and wall corners must be the same in every image.
+  Warning when it moves by 4.5+ deg: the section is bent although every image registered (experiments/bent_section)
 - if register judged a fold (register.json folded), copy it to warnings with the problem sections
 - excluded = union of checks with evidence the image itself is wrong (teleport, rotation jump, excursion, low
   observations, high reprojection) -> data_clean/sparse/0 (original data/ untouched). 12-03: outside_space,
@@ -70,6 +72,7 @@ from pathlib import Path
 import numpy as np
 
 from .. import schemas
+from ..colmap import bend
 from ..colmap import model as cmodel
 from ..colmap.runner import move_aside
 from ..fsutil import is_dir_link
@@ -674,6 +677,16 @@ class Diagnose(Stage):
                         f"{SHIFT_WARN_BLOCK}+ images, largest {big['first']} .. {big['last']}, shift "
                         f"{pj['shift_steps']:g} x median step): look-alike places joined wrongly (repeating corridor). "
                         "Not fixed (register.period_repair true moves it back, then --rerun register); check the model in a viewer")
+        try:
+            bent = bend.check(m, p.data / "images")
+        except Exception as e:  # noqa: BLE001
+            bent = {"skipped": f"check failed: {type(e).__name__}: {e}"}
+        if bent.get("bent"):
+            warn.append(f"the section may be bent: vertical edges turn by {bent['bend_deg']:g} deg along the video, near "
+                        f"{bent['at']} (or a leaning wall is in view there). Look at it in a viewer; if it is bent, "
+                        "--rerun register often comes out straight")
+        elif bent.get("skipped"):
+            ctx.log(f"bend check skipped: {bent['skipped']}")
         orient = orientation_check(m, reg) if in_plan else None
         if priors and far["basis"] != "default":
             ctx.log(f"far_from_prior threshold {far['m']:.2f} m "
@@ -773,7 +786,7 @@ class Diagnose(Stage):
                "position_warnings": 0 if pos_ex else len(set(r["outside_space"]) | set(r["far_from_prior"])),
                "route_timing": None if not timing else {k: timing.get(k) for k in (
                    "warn", "spread", "retimed", "anchor_shift_s", "message", "skipped")},
-               "revisit": rv, "paired_jumps": r["paired_jumps"]}
+               "revisit": rv, "paired_jumps": r["paired_jumps"], "bend": bent}
         from .walls import model_identity
         out["input_model"] = model_identity(p.data_model)
         if orient and orient["tilted"]:

@@ -26,7 +26,8 @@ Reference = ARKit poses moved onto ADVIO's positions, because ADVIO's own orient
 - **Nearly wrong (17b and 17c)**: the same door repeats along the corridor. The best position was 10.2 m off with 198 points and 30
   images. Only the test for a second place that fits as well stopped it (143 of 198 points). Do not loosen that test.
 - **Still open (13a and 13f)**: the second search finds the right place, but 13f is bent (its first third is turned by up to 22 degrees),
-  so its start ends up 10.9 m off. The same with and without the change.
+  so its start ends up 10.9 m off. The same with and without the change. A warning for bent
+  sections came later: `../bent_section`.
 
 ## What changed
 1. `rigid_align.MIN_SPAN`: image pairs whose matches spread over less than 0.03 x focal length do not vote.
