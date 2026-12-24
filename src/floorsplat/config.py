@@ -94,7 +94,8 @@ class RegisterCfg:
     extract_args: list[str] = field(default_factory=list)
     match_args: list[str] = field(default_factory=list)
     # Extra options for the pass-2 incremental mapper (mapper / pose_prior_mapper only, not global_mapper), e.g.
-    # ["--Mapper.ba_global_frames_ratio", 1.3] to run fewer global BAs. Empty = COLMAP defaults (as before)
+    # ["--Mapper.ba_global_frames_ratio", 1.3] to run fewer global BAs. Empty = COLMAP defaults, except that bundle
+    # adjustment stops at 1e-7 (register.MAPPER_STOP, experiments/mapper_speed; an option given here replaces it)
     mapper_args: list[str] = field(default_factory=list)
     seq_overlap: int = 20             # sequential: match with this many frames before/after
     loop_detection: bool = True       # sequential: link when passing the same place again (needs a vocabulary tree)

@@ -45,6 +45,7 @@ def test_register_plain_passes_mapper_args_and_reruns_on_change(tmp_path, monkey
     assert Register().run(ctx).ok
     mp = [c for c in fake.calls if "mapper" in fake.names()[fake.calls.index(c)]][0]
     assert arg(mp, "--Mapper.ba_global_frames_ratio") == "1.3"
+    assert arg(mp, "--Mapper.ba_global_function_tolerance") == "1e-7"                     # MAPPER_STOP
     y = root / "project.yaml"
     y.write_text(y.read_text(encoding="utf-8").replace('"1.3"', '"1.5"'), encoding="utf-8")
     ctx2, _ = ctx_of(root)
@@ -52,6 +53,18 @@ def test_register_plain_passes_mapper_args_and_reruns_on_change(tmp_path, monkey
     assert Register().run(ctx2).ok
     mp = [c for c in fake.calls if "mapper" in fake.names()[fake.calls.index(c)]]
     assert mp and arg(mp[0], "--Mapper.ba_global_frames_ratio") == "1.5"
+    assert [str(x) for x in mp[0]].count("--Mapper.ba_global_frames_ratio") == 1            # COLMAP refuses it twice
+
+
+def test_mapper_stop_only_for_incremental_mappers():
+    from floorsplat.stages.register import MAPPER_STOP, mapper_stop
+    for cmd in ("mapper", "pose_prior_mapper"):
+        assert len(mapper_stop([cmd, "--database_path", "x"])) == 2 * len(MAPPER_STOP)
+        got = mapper_stop([cmd, "--Mapper.ba_global_function_tolerance=0"])          # the user's own value stays
+        assert got[::2] == ["--Mapper.ba_local_function_tolerance"]
+    for cmd in ("global_mapper", "point_triangulator", "bundle_adjuster", "image_registrator"):
+        assert mapper_stop([cmd]) == []
+    assert mapper_stop(["pose_prior_mapper", "--input_path", "x"]) == []
 
 
 def test_register_prior_fallback(tmp_path, monkeypatch):

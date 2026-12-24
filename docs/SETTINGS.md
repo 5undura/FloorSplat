@@ -71,7 +71,7 @@ Default `auto`. Values: 12gb / 16gb / 24gb / 32gb / 4gb / 6gb / 8gb / auto. auto
 | `camera_model` | `OPENCV` |  | see `min_registered` |
 | `extract_args` | `[]` |  | Extra COLMAP options appended as-is for features·matching (e.g. testing learned features ALIKED·LightGlue; only names confirmed with -h on the PC). extract_args -> feature_extractor, match_args -> all *_matcher and matches_importer. Changing them redoes features from scratch (db.db is moved aside) |
 | `match_args` | `[]` |  | see `extract_args` |
-| `mapper_args` | `[]` |  | Extra options for the pass-2 incremental mapper (mapper / pose_prior_mapper only, not global_mapper), e.g. ["--Mapper.ba_global_frames_ratio", 1.3] to run fewer global BAs. Empty = COLMAP defaults (as before) |
+| `mapper_args` | `[]` |  | Extra options for the pass-2 incremental mapper (mapper / pose_prior_mapper only, not global_mapper), e.g. ["--Mapper.ba_global_frames_ratio", 1.3] to run fewer global BAs. Empty = COLMAP defaults, except that bundle adjustment stops at 1e-7 (register.MAPPER_STOP, experiments/mapper_speed; an option given here replaces it) |
 | `seq_overlap` | `20` |  | sequential: match with this many frames before/after |
 | `loop_detection` | `true` |  | sequential: link when passing the same place again (needs a vocabulary tree) |
 | `vocab_tree` | `null` |  | vocabulary tree file (if missing COLMAP downloads it; offline -> retry without loop detection) |

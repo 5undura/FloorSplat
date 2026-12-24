@@ -30,8 +30,8 @@ Error = camera position against the sensor after the best similarity. "Moved" = 
 1e-6 was chosen over the faster 1e-5 because the latter lost a little in the 2nd step.
 
 ## Limits
-One flat, one computer. The saving on a building (bundle adjustment of 7,200 images took about 2.5 h on the PC) is not measured. The mapper and the
-anchored registration (`finish: ba` / `windowed`, which also refines the lens) keep their settings.
+One flat, one computer. The saving on a building (bundle adjustment of 7,200 images took about 2.5 h on the PC) is not measured. The mapper got its own limit later (`../mapper_speed`); the
+anchored registration (`finish: ba` / `windowed`, which also refines the lens) keeps its settings.
 
 `prepare.py` makes the moved start (args: metres, degrees, size share, seed: `0.015 0.2 0.004 0` and `0.075 1.0 0.02 1`), then COLMAP's `point_triangulator`
 and `bundle_adjuster` run as in `colmap/sfm_link.py` step 5, and `compare.py` prints the errors.

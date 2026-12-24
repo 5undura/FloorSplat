@@ -222,6 +222,9 @@ OPT_BA_SPARSE_MAX = "--BundleAdjustmentCeres.max_num_images_direct_sparse_cpu_so
 # exe/sfm.cc: bool overwrite_priors_covariance is registered with AddDefaultOption -> a boost program_options bool, so
 # accepts 0/1/true/false (same as other bool options like --SiftExtraction.use_gpu 0)
 PRIOR_MAPPER_EXTRA = ["--overwrite_priors_covariance", "0"]
+# Both incremental mappers, unless register.mapper_args sets the same option. COLMAP's own value is 0: it keeps
+# optimizing after nothing changes. 1e-6 or growth ratios of 1.3 on top moved some results (experiments/mapper_speed)
+MAPPER_STOP = {"--Mapper.ba_global_function_tolerance": "1e-7", "--Mapper.ba_local_function_tolerance": "1e-7"}
 
 # content: matching method ("plain" | "pair_verify"). Method change redoes from matching
 MATCH_DONE = "matching.done"
@@ -274,6 +277,14 @@ MIN_REF_FRAC = 0.5
 LOW_REG_FIXES = ("Try register.matcher exhaustive (unordered photos), splitting the walk into shorter sections, "
                  "a lower extract.min_diff (more frames), or recapturing slower with more overlap and light; then "
                  "--rerun register (register.min_registered 0 keeps a partial model)")
+
+
+def mapper_stop(args) -> list[str]:
+    """MAPPER_STOP for an incremental mapper command, without options it already has (COLMAP refuses an option given twice)."""
+    have = {str(a).split("=")[0] for a in args}
+    if args[0] not in (CMD_MAPPER, CMD_PRIOR_MAPPER) or "--input_path" in have:      # (finishing a given model: not measured)
+        return []
+    return [x for k, v in MAPPER_STOP.items() if k not in have for x in (k, v)]
 
 
 def colmap_exe(ctx: StageContext) -> str | None:
@@ -863,7 +874,7 @@ class Register(Stage):
 
         def colmap(*args) -> runner.ToolResult:
             ctx.log(f"COLMAP {args[0]}")
-            return runner.run([exe, *args], log_file=tool_log)
+            return runner.run([exe, *args, *mapper_stop(args)], log_file=tool_log)
 
         mk = {n: col / n for n in (MATCH_DONE, PASS1_DONE, CAND_DONE, VERIFY_DONE, MAPPER_DONE, REFINE_DONE,
                                    RECOVER_DONE, SELF_DONE)}
