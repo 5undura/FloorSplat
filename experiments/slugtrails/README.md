@@ -1,0 +1,98 @@
+# A second building from public data: SlugTrails (2026-12-24, CPU only)
+
+**Result: on two floors of two university buildings, one walk per floor cut into 14 corridor sections, placement without a floor plan put
+1 of 12 sections right, 1 wrong (18.8 m, without a warning) and left 10 beside the others with a warning. With a floor plan 2 of 14 were
+right.** Nothing was tuned on this data: it is a held-out test, no limit was changed because of it and the failures stay as they are.
+
+## What this is, and is not
+- One continuous walk per floor, cut into sections afterwards. **That is easier than filming every section separately**: same camera, same
+  minute, same light, same people. It says nothing about videos from different days or phones.
+- The camera is a pair of glasses (Project Aria, wide-angle image already undistorted by the authors), not a phone held for scanning.
+- The people recording stood still every 5 to 15 m and turned a full circle. A phone capture for FloorSplat would not. So there are two arms:
+  *as recorded* (one floor, registration only) and *walk* (those turns left out). **The walk arm was added after the first
+  sections of the as-recorded arm had come apart.**
+
+## Data
+[SlugTrails 1.1](https://huggingface.co/datasets/Head-inthe-Cloud/SlugTrails) (Cheng and Manduchi, [arXiv 2609.19876](https://arxiv.org/abs/2609.19876)),
+licence CC BY 4.0, no sign-up. Used: undistorted RGB video, camera poses, turn labels and the floor plan of BE_2 and E2_2. Nothing of it is
+in this repository. The reference is Aria's own SLAM trajectory fitted to the floor plan by the authors, not a survey of the poses. We found no accuracy
+figure; single sections agree with it to 0.02 to 0.37 m, so differences below that mean nothing. Heights in it are close to constant.
+
+## Sections
+- One per corridor, 43 to 148 s of recording, chosen on the walked path alone before anything was registered (`clips.py`); 6 to 25 s are dropped between them.
+- Walk arm: the labelled turns are left out until the camera looks the way it did before. In the two sections checked the view then jumps by at most 14 degrees and 0.16 m.
+- Middle 1272 of 1408 px, so the black fisheye corners are gone without a mask; 1000 px, 92 degrees.
+- Default settings. No splats were trained: `brush_stub.py` stands in for Brush, so merge and link run as usual on the COLMAP points.
+
+## Registration, each section alone
+| | Sections | 90% or more of the images in the model | Parts more than 0.5 m off inside the model | Median error of the others |
+|---|---|---|---|---|
+| BE_2, as recorded | 6 | 2 | 3 (d, e, f) | 0.05 to 0.08 m |
+| BE_2, walk | 6 | 1 | 2 (b, e) | 0.04 to 0.09 m |
+| E2_2, walk | 8 | 6 | 1 (e, 0.7 m at most) | 0.02 to 0.32 m |
+
+- **Worst case, BE_2 b**: 339 of 339 images registered and no warning, but the last 9 s (77 images, walking back out of a dead end) sit in the
+  same corridor turned by 180 degrees, 17 m off. Three more runs with other seeds gave the same (`repeat.py`).
+- Sections come apart where the walker turns: at the standing turns as recorded, at the corners and dead ends in the walk arm.
+- **One run is not a verdict.** BE_2 c as recorded got 169 of 829 images and failed; the same features and matches later gave 781 in three more runs out
+  of three (one or two mapper threads). The table has the later run. The walk arm hardly moved: b, c, d and e with three other seeds each gave models of the
+  same size, but between 1 and 51 misplaced images in e. So these runs do not prove that the standing turns alone are to blame.
+- Size guess without a tape measure (walk arm): 0.80 to 0.98 of the true size, median 0.90. The guess assumes a camera at 1.4 m;
+  glasses sit higher (how high is not in the data). 4 of 14 sections were flagged as unsure, all in BE_2.
+
+## Placement
+For the paper: *"SlugTrails, two floors, one continuous walk per floor cut into corridor sections with standing turns removed; reference
+= Aria SLAM fitted to the floor plan"*.
+
+| | Sections to place | Right | Left out, with a warning | Wrong | of these without a warning about the position |
+|---|---|---|---|---|---|
+| No plan, first search (60 images) | 12 | 1 | 11 | 0 | |
+| No plan, first and second search (150 images) | 12 | 1 | 10 | 1 | 1 |
+| With plan (`room_hint_images_first`) | 14 | 2 | 0 | 12 | 8 |
+
+Right = median within 2 m and 10 degrees. The first section of each floor sets the frame, so without a plan it does not count.
+
+| Section | No plan: against the section it joined | With plan (horizontal) |
+|---|---|---|
+| BE_2 b | right, 0.69 m, 0.2 degrees, size x1.05 (its folded end 18.9 m) | 7.2 m, 180 degrees, flagged |
+| BE_2 c | **wrong, 18.8 m, 1 degree, size x0.98** | 9.2 m, 90 degrees |
+| BE_2 a, d, e, f | a sets the frame, d e f left out | 16.3, 11.9, 8.2, 23.7 m, all 90 degrees |
+| E2_2 a, b | a sets the frame, b left out | **right**: 1.3 and 1.6 m, 2 degrees |
+| E2_2 c | left out | 5.0 m along the corridor, 3 degrees, flagged |
+| E2_2 e, f, g | left out | 30.5, 4.3, 17.3 m, 180 degrees; e and g flagged, f not |
+| E2_2 d, h | left out | 20.2 and 15.0 m, 90 degrees |
+
+- **The wrong one (BE_2 c)**: the second search matched the end of one corridor to a look-alike one. 17 of 17 images agreed, residual 0.7 cm;
+  52% of the matches agreed (limit 50%) and the next best place had 15 votes against 37. Close to both limits, but above them.
+- **Leaving out was mostly right**: of the pairs on both floors only 6 have registered cameras within 5 m of each other that look the same way.
+- **A gap in the method**: sections only ever join the group of the first one. On E2_2 the first section touches no other, so the
+  others were never tried against each other. The four pairs that share a view, tried alone (`pairs.py`): b and f right (0.13 m, 0.8 degrees, size x1.01), three refused.
+- **With the plan** the images joined a, b and c of BE_2; the check that a section stays in its captured rooms then threw out b and c, the right one and the
+  wrong one. What is left is placement by captured room alone. It goes wrong when a section covers two corridors and only one of them registered (put
+  along the other one, 90 degrees), and in straight corridors, which fit both ways round (180 degrees). The rooms were corridor boxes read off the plan (`plan.py`), no doors.
+
+## Link
+| Start | Before | After |
+|---|---|---|
+| E2_2 b and f (joined right) | 0.30 m, 0.8 degrees, size x0.99 | 0.31 m, 0.8 degrees, size x0.99, no warning |
+| BE_2, all six: b against a | 0.69 m, size x1.05 | 3.81 m, size x1.27 |
+| BE_2, all six: c against b | 18.8 m | 19.7 m |
+
+Link does not repair a wrong start or a folded section: on BE_2 it made things worse, and said so with 12 warnings. On the good pair there was nothing left to gain
+within what the reference can show. Link was stopped on E2_2 as a whole (nothing joined) and with the plan (starts wrong).
+
+## Limits
+- Two floors, one walk each, 14 sections. These are counts, not rates. As recorded: BE_2 only, registration only.
+- The as-recorded sections were registered with two mapper threads up to e, c again and f with one.
+- A first try with 300 images per section instead of the default 1100 was stopped after one section (195 of 298 images) and not used.
+
+## Run
+In a work folder with the dataset's files under `d/` (same paths), COLMAP 4.2.1:
+```
+COLMAP=<colmap> BRUSH=<script that runs brush_stub.py> python clips.py BE_2 walk
+floorsplat run --until link BE_2_walk/p
+python score.py BE_2 BE_2_walk/p reg          # then merge, link
+python plan.py BE_2 <copy of the project>     # with the plan
+python pairs.py E2_2 E2_2_walk/p
+python repeat.py BE_2 BE_2_walk/p b,c,d,e 1,2,3
+```
