@@ -18,9 +18,12 @@ Leveling is valid only for video that keeps the horizon level, like a gimbal (Os
 from __future__ import annotations
 
 import math
+import os
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 
 import cv2
@@ -363,6 +366,17 @@ def verify_pairs(db_path: Path, ref: Reference, seq_keep: int = 10, rot_tol_deg:
     return st
 
 
+def relative_poses(jobs: list[tuple]) -> list:
+    """_relative_pose of every argument tuple, on up to 8 CPU threads. OpenCV's RANSAC starts from a fixed seed on every
+    call and lets other threads run, so the results are those of a plain loop."""
+    n = max(1, min(8, os.cpu_count() or 1))
+    if n == 1 or len(jobs) < 32:
+        return [_relative_pose(*j) for j in jobs]
+    with ThreadPoolExecutor(n) as ex:
+        return list(ex.map(lambda j: _relative_pose(*j), jobs, chunksize=16))
+
+
+POSE_BATCH = 1024       # pairs whose relative poses are computed at a time (memory)
 KP_CACHE = 256          # images whose keypoints stay in memory while verifying (pairs come in pair_id = image order)
 
 
@@ -397,6 +411,51 @@ def _verify_pairs_db(c, ref, seq_keep, rot_tol_deg, dir_tol_deg, min_baseline_m,
     if prior_pos and unknown_max_m > 0:
         st.update({"kept_prior": 0, "drop_prior_far": 0, "drop_prior_yaw": 0})
     drop = []
+    jobs: list[tuple] = []        # pairs waiting for their relative pose: (_relative_pose arguments, what to do with it)
+
+    def later(i1, i2, r, blob, then):
+        if len(jobs) >= POSE_BATCH:
+            flush()
+        m = np.frombuffer(blob, np.uint32).reshape(r, 2)
+        jobs.append(((kp(i1)[m[:, 0]].astype(np.float64), kp(i2)[m[:, 1]].astype(np.float64),
+                      *ref.kd(ims[i1]), *ref.kd(ims[i2])), then))
+
+    def flush():
+        for (_, then), rel in zip(jobs, relative_poses([j[0] for j in jobs])):
+            then(rel)
+        jobs.clear()
+
+    def judge_route(rel, pid, ya, yb):
+        why = None
+        if rel is None:
+            why = "drop_prior_yaw"
+        else:
+            dyaw = abs((math.degrees(ya - yb) + 180.0) % 360.0 - 180.0)
+            if abs(_angle((np.trace(rel[0]) - 1) / 2) - dyaw) > unknown_yaw_tol_deg:
+                why = "drop_prior_yaw"
+        if why:
+            drop.append(pid)
+        st[why or "kept_prior"] += 1
+
+    def judge(rel, pid, a, b, loose):
+        why = None
+        if rel is None:
+            why = "drop_no_pose"
+        else:
+            (R1, C1), (R2, C2) = a, b
+            Rp = R2.T @ R1                               # reference cam2_from_cam1
+            c2 = R1.T @ (C2 - C1)                        # cam2 center in cam1 coords
+            base = float(np.linalg.norm(c2))
+            if _angle((np.trace(Rp.T @ rel[0]) - 1) / 2) > rot_tol_deg:
+                why = "drop_rot"
+            elif base >= min_baseline_m and _angle(float(c2 @ rel[1]) / base) > dir_tol_deg:
+                why = "drop_dir"
+        if why:
+            drop.append(pid)
+            st["drop_loose" if loose else why] += 1
+        else:
+            st["kept_loose" if loose else "kept"] += 1
+
     for pid, r, blob in rows:
         i2 = pid % MAX_ID
         i1 = (pid - i2) // MAX_ID
@@ -417,27 +476,17 @@ def _verify_pairs_db(c, ref, seq_keep, rot_tol_deg, dir_tol_deg, min_baseline_m,
         if (a is None or b is None) and prior_pos and unknown_max_m > 0:
             pa, pb = prior_pos.get(ims[i1]), prior_pos.get(ims[i2])
             if pa is not None and pb is not None:
-                why = None
                 if float(np.hypot(pa[0] - pb[0], pa[1] - pb[1])) > unknown_max_m:
-                    why = "drop_prior_far"
-                elif route_yaw is not None:
-                    ya, yb = route_yaw.get(ims[i1]), route_yaw.get(ims[i2])
-                    rel = None
-                    if ya is not None and yb is not None and i1 in has_kp and i2 in has_kp:
-                        m = np.frombuffer(blob, np.uint32).reshape(r, 2)
-                        rel = _relative_pose(kp(i1)[m[:, 0]].astype(np.float64), kp(i2)[m[:, 1]].astype(np.float64),
-                                             *ref.kd(ims[i1]), *ref.kd(ims[i2]))
-                    if rel is None:
-                        why = "drop_prior_yaw"
-                    else:
-                        dyaw = abs((math.degrees(ya - yb) + 180.0) % 360.0 - 180.0)
-                        if abs(_angle((np.trace(rel[0]) - 1) / 2) - dyaw) > unknown_yaw_tol_deg:
-                            why = "drop_prior_yaw"
-                if why:
                     drop.append(pid)
-                    st[why] += 1
-                else:
+                    st["drop_prior_far"] += 1
+                elif route_yaw is None:
                     st["kept_prior"] += 1
+                else:
+                    ya, yb = route_yaw.get(ims[i1]), route_yaw.get(ims[i2])
+                    if ya is not None and yb is not None and i1 in has_kp and i2 in has_kp:
+                        later(i1, i2, r, blob, partial(judge_route, pid=pid, ya=ya, yb=yb))
+                    else:
+                        judge_route(None, pid, ya, yb)
                 continue
         if a is None or b is None:
             if drop_unknown:
@@ -447,28 +496,11 @@ def _verify_pairs_db(c, ref, seq_keep, rot_tol_deg, dir_tol_deg, min_baseline_m,
                 st["kept"] += 1
                 st["kept_unknown"] = st.get("kept_unknown", 0) + 1
             continue
-        m = np.frombuffer(blob, np.uint32).reshape(r, 2)
-        rel = None
         if i1 in has_kp and i2 in has_kp:
-            rel = _relative_pose(kp(i1)[m[:, 0]].astype(np.float64), kp(i2)[m[:, 1]].astype(np.float64),
-                                 *ref.kd(ims[i1]), *ref.kd(ims[i2]))
-        why = None
-        if rel is None:
-            why = "drop_no_pose"
+            later(i1, i2, r, blob, partial(judge, pid=pid, a=a, b=b, loose=loose))
         else:
-            (R1, C1), (R2, C2) = a, b
-            Rp = R2.T @ R1                               # reference cam2_from_cam1
-            c2 = R1.T @ (C2 - C1)                        # cam2 center in cam1 coords
-            base = float(np.linalg.norm(c2))
-            if _angle((np.trace(Rp.T @ rel[0]) - 1) / 2) > rot_tol_deg:
-                why = "drop_rot"
-            elif base >= min_baseline_m and _angle(float(c2 @ rel[1]) / base) > dir_tol_deg:
-                why = "drop_dir"
-        if why:
-            drop.append(pid)
-            st["drop_loose" if loose else why] += 1
-        else:
-            st["kept_loose" if loose else "kept"] += 1
+            judge(None, pid, a, b, loose)
+    flush()
     st["_drop"] = drop
     return st
 

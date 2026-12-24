@@ -88,6 +88,7 @@ Decisions
 from __future__ import annotations
 
 import inspect
+import itertools
 import time
 from pathlib import Path
 
@@ -99,6 +100,7 @@ from .planes import Plane
 from .snap import assign
 
 ALPHA_MAX = 0.99            # alpha cap of 3DGS rasterizers
+ALPHA_MIN = 1e-4            # a splat that adds less than this to a ray is left out
 DONOR_MIN_ALPHA = 0.2       # alpha > 0.2 in repair._rim_band
 KNN = 10                    # k in repair._donors_from_rim
 MAX_R_CELLS = 24            # cap on the radius (cells) a Gaussian reaches in the coverage map
@@ -196,6 +198,13 @@ def _face_members(xyz, pl: Plane, band: float, uv_margin: float) -> np.ndarray:
     return np.nonzero(idx == 0)[0]
 
 
+def _near_plane(xyz, pl: Plane, behind: float, front: float) -> np.ndarray:
+    """Splats that rays through the plane may meet between front before and behind after it (with a margin)."""
+    sd = xyz @ pl.n - pl.d
+    i = np.flatnonzero((sd > -(behind + 0.3)) & (sd < front + 0.3))
+    return i[pl.contains_uv(pl.uv(xyz[i]), 3.0 * behind)]
+
+
 def coverage_map(ply: GaussianPly, plane: Plane, cell: float = 0.05, band: float = 0.06,
                  uv_margin: float = 0.05) -> tuple[np.ndarray, np.ndarray]:
     """Coverage map (nv, nu) 0..1 of one plane and in-plane cell mask. Rows = v, columns = u, center of cell (i, j) =
@@ -237,9 +246,7 @@ def seethrough_cells(ply: GaussianPly, planes: list[Plane], j: int, cameras=None
         seen[cv_[~vis], cu_[~vis]] = False
         sel = vis & bad[cv_, cu_]
         if sel.any():
-            sd_all = xyz @ pl.n - pl.d
-            gr_ = np.flatnonzero((sd_all > -(ray_behind + 0.3)) & (sd_all < ray_front + 0.3)
-                                 & pl.contains_uv(pl.uv(xyz), 3.0 * ray_behind))
+            gr_ = _near_plane(xyz, pl, ray_behind, ray_front)
             rc = _ray_coverage(d, gr_, pl, T[sel], vmat[sel], vcams, behind=ray_behind, front=ray_front,
                                n_cams=ray_cams)
             hit = np.isfinite(rc) & (rc >= min_cover)
@@ -461,9 +468,7 @@ def novel_seethrough_cells(ply: GaussianPly, planes: list[Plane], j: int, views:
             ks = rng.choice(ks, rays_per_cell, replace=False)
         pick[i, ks] = True
     xyz = ply.xyz
-    sd_all = xyz @ pl.n - pl.d
-    g = np.flatnonzero((sd_all > -(ray_behind + 0.3)) & (sd_all < ray_front + 0.3)
-                       & pl.contains_uv(pl.uv(xyz), 3.0 * ray_behind))
+    g = _near_plane(xyz, pl, ray_behind, ray_front)
     rt, rc, cov = _ray_cov_rays(ply.data, g, pl, T[sel], pick, vcams, behind=ray_behind, front=ray_front,
                                 n_cams=rays_per_cell)
     C = np.full((len(sel), rays_per_cell), np.nan)
@@ -607,6 +612,64 @@ def _ray_coverage(d: np.ndarray, g: np.ndarray, pl: Plane, targets: np.ndarray, 
     return out
 
 
+def _seg_dist2(P, C, D, t0, t1) -> np.ndarray:
+    """Squared distance from points P to the ray pieces C + t D, t in [t0, t1] (|D| = 1, broadcast)."""
+    v = P - C
+    t = np.clip(np.einsum("...i,...i->...", v, D), t0, t1)
+    v = v - t[..., None] * D
+    return np.einsum("...i,...i->...", v, v)
+
+
+class _RayCandidates:
+    """(ray, splat) pairs that can add opacity, among the splats idx. A splat belongs to a ray if it is within
+    max_search of one of the points every max_search (or closer) along the ray's piece, of those only the
+    ones whose reach touches the ray are returned (the others add nothing). Splats are searched in groups of
+    similar reach, so that the many small ones are looked for close to the ray only."""
+
+    def __init__(self, mu, idx, reach, max_search: float):
+        from scipy.spatial import cKDTree
+
+        self.mu, self.reach, self.max_search = mu, reach, max_search
+        self.groups, lo = [], 0.0
+        for hi in (max_search / 16, max_search / 8, max_search / 4, max_search / 2, np.inf):
+            i = idx[(reach[idx] > lo) & (reach[idx] <= hi)]
+            lo = hi
+            if len(i):
+                self.groups.append((hi, i, cKDTree(mu[i])))
+
+    def pairs(self, C, D, t0, t1) -> tuple[np.ndarray, np.ndarray]:
+        """Pairs (ray index, splat index) of rays C + t D, t in [t0, t1], sorted by ray, then splat."""
+        n0 = np.ceil((t1 - t0) / self.max_search).astype(np.int64)      # number of steps of the old search
+        n = len(self.mu)
+        keys = []
+        for hi, idx, tree in self.groups:
+            # points every hi along the ray: a splat within hi of the ray is within hi * sqrt(1.25) of one of them
+            rad = hi * 1.1181 if np.isfinite(hi) else self.max_search
+            k = np.ceil((t1 - t0) / hi).astype(np.int64) if np.isfinite(hi) else n0
+            r = np.repeat(np.arange(len(k)), k + 1)
+            j = np.arange(len(r)) - np.repeat(np.cumsum(k + 1) - (k + 1), k + 1)
+            t = t0[r] + (t1 - t0)[r] * j / np.maximum(k, 1)[r]
+            hit = tree.query_ball_point(C[r] + t[:, None] * D[r], rad, return_sorted=False, workers=-1)
+            m = np.fromiter(map(len, hit), np.int64, len(hit))
+            if not m.any():
+                continue
+            g = idx[np.fromiter(itertools.chain.from_iterable(hit), np.int64, int(m.sum()))]
+            r = np.repeat(r, m)
+            ok = _seg_dist2(self.mu[g], C[r], D[r], t0[r], t1[r]) <= self.reach[g] ** 2
+            r, g = r[ok], g[ok]
+            # and within max_search of one of the old search points
+            v = self.mu[g] - C[r]
+            h = (t1 - t0)[r] / np.maximum(n0[r], 1)
+            q = np.clip(np.round((np.einsum("ij,ij->i", v, D[r]) - t0[r]) / np.maximum(h, 1e-12)), 0, n0[r])
+            v -= (t0[r] + q * h)[:, None] * D[r]
+            ok = np.einsum("ij,ij->i", v, v) <= self.max_search ** 2
+            keys.append(np.unique(r[ok] * n + g[ok]))
+        if not keys:
+            return np.zeros(0, np.int64), np.zeros(0, np.int64)
+        key = np.sort(np.concatenate(keys))
+        return key // n, key % n
+
+
 def _ray_cov_rays(d: np.ndarray, g: np.ndarray, pl: Plane, targets: np.ndarray, vis: np.ndarray, cams: np.ndarray,
                   *, behind: float, front: float, n_cams: int, max_search: float = 0.3,
                   windows: list[tuple[float, float]] | None = None
@@ -623,8 +686,6 @@ def _ray_cov_rays(d: np.ndarray, g: np.ndarray, pl: Plane, targets: np.ndarray, 
     walls/vrview): given [(front_i, behind_i), ...], coverage per window instead of front/behind -> coverage (R, W).
     Negative front_i starts -front_i behind the plane (e.g. (-0.04, 0.5) = 4-50 cm behind the plane, 'fog behind').
     Candidates gathered once with the widest window."""
-    from scipy.spatial import cKDTree
-
     M = len(targets)
     wins = None if windows is None else [(float(a), float(b)) for a, b in windows]
     W = 1 if wins is None else len(wins)
@@ -644,7 +705,6 @@ def _ray_cov_rays(d: np.ndarray, g: np.ndarray, pl: Plane, targets: np.ndarray, 
     op = _sigmoid(d["opacity"][g])
     smax = np.exp(np.stack([d[f"scale_{i}"][g] for i in range(3)], 1).astype(np.float64)).max(1)
     small = 3.0 * smax <= max_search
-    tree = cKDTree(mu[small]) if small.any() else None
     small_i = np.flatnonzero(small)
     # large Gaussians are candidates for every ray (capped count)
     big_i = np.flatnonzero(~small)[:4000]
@@ -676,42 +736,33 @@ def _ray_cov_rays(d: np.ndarray, g: np.ndarray, pl: Plane, targets: np.ndarray, 
         lims = [(t0, t1)]
     else:
         lims = [(L - a / cos_in, L + b / cos_in) for a, b in wins]
-    pairs_r, pairs_g = [], []
-    if tree is not None:
-        step = max_search
-        for r in range(len(rt)):
-            n_s = int(np.ceil((t1[r] - t0[r]) / step)) + 1
-            ts = np.linspace(t0[r], t1[r], n_s)
-            pts = C[r] + ts[:, None] * D[r]
-            hits = tree.query_ball_point(pts, max_search)
-            cand = np.unique(np.concatenate([np.asarray(h, np.int64) for h in hits])) if len(hits) else np.zeros(0, np.int64)
-            if len(cand):
-                pairs_r.append(np.full(len(cand), r))
-                pairs_g.append(small_i[cand])
-    if len(big_i):
-        pairs_r.append(np.repeat(np.arange(len(rt)), len(big_i)))
-        pairs_g.append(np.tile(big_i, len(rt)))
-    if pairs_r:
-        pr = np.concatenate(pairs_r)
-        pg = np.concatenate(pairs_g)
-        B = 1 << 20
-        for s0 in range(0, len(pr), B):
-            r_, g_ = pr[s0:s0 + B], pg[s0:s0 + B]
-            o = C[r_]
-            dd = D[r_]
-            dm = mu[g_] - o
-            Si = Sinv[g_]
+    # a splat adds something (alpha > 1e-4) only if the ray passes within reach of it: x' Σ⁻¹ x >= (distance / smax)²
+    reach = smax * np.sqrt(2.0 * np.log(np.maximum(op, ALPHA_MIN) / ALPHA_MIN)) * (1 + 1e-6) + 1e-9
+
+    def add(r_, g_):
+        """Add the optical depth of (ray, splat) pairs to tau."""
+        for s0 in range(0, len(r_), 1 << 18):
+            r, gi = r_[s0:s0 + (1 << 18)], g_[s0:s0 + (1 << 18)]
+            dd, dm, Si = D[r], mu[gi] - C[r], Sinv[gi]
             Sd = np.einsum("nij,nj->ni", Si, dd)
-            a = np.einsum("ni,ni->n", dd, Sd)
-            b = np.einsum("ni,ni->n", dm, Sd)
-            tstar = b / np.maximum(a, 1e-30)
+            tstar = np.einsum("ni,ni->n", dm, Sd) / np.maximum(np.einsum("ni,ni->n", dd, Sd), 1e-30)
             for w, (ta, tb) in enumerate(lims):
-                t = np.clip(tstar, ta[r_], tb[r_])
-                x = o + t[:, None] * dd - mu[g_]
+                x = np.clip(tstar, ta[r], tb[r])[:, None] * dd - dm
                 qf = np.einsum("ni,nij,nj->n", x, Si, x)
-                al = np.minimum(op[g_] * np.exp(-0.5 * qf), ALPHA_MAX)
-                keep = al > 1e-4
-                tau[:, w] += np.bincount(r_[keep], weights=-np.log1p(-al[keep]), minlength=len(rt))
+                al = np.minimum(op[gi] * np.exp(-0.5 * qf), ALPHA_MAX)
+                keep = al > ALPHA_MIN
+                tau[:, w] += np.bincount(r[keep], weights=-np.log1p(-al[keep]), minlength=len(rt))
+
+    if len(small_i):
+        near = _RayCandidates(mu, small_i, reach, max_search)
+        for s0 in range(0, len(rt), 512):
+            r_, g_ = near.pairs(C[s0:s0 + 512], D[s0:s0 + 512], t0[s0:s0 + 512], t1[s0:s0 + 512])
+            add(r_ + s0, g_)
+    for s0 in range(0, len(rt) if len(big_i) else 0, 256):
+        d2 = _seg_dist2(mu[big_i][None], C[s0:s0 + 256, None], D[s0:s0 + 256, None], t0[s0:s0 + 256, None],
+                        t1[s0:s0 + 256, None])
+        r_, g_ = np.nonzero(d2 <= reach[big_i] ** 2)
+        add(r_ + s0, big_i[g_])
     cov = 1.0 - np.exp(-tau)
     return rt, rcam, cov[:, 0] if wins is None else cov
 
@@ -851,9 +902,7 @@ def repair_faces(ply: GaussianPly, planes: list[Plane], *, cell: float = 0.05, m
             T = pl.point((cu_ + 0.5) * cell, (cv_ + 0.5) * cell)
             _, vmat, vcams = _seen(pl, j, planes, T, cams, max_dist=max_view_dist, max_deg=max_view_deg, cell=cell,
                                    max_cams=max_cams, return_matrix=True)
-            sd_all = xyz @ pl.n - pl.d
-            gr_ = np.flatnonzero((sd_all > -(ray_behind + 0.3)) & (sd_all < ray_front + 0.3)
-                                 & pl.contains_uv(pl.uv(xyz), 3.0 * ray_behind))
+            gr_ = _near_plane(xyz, pl, ray_behind, ray_front)
             rc = _ray_coverage(d, gr_, pl, T, vmat, vcams, behind=ray_behind, front=ray_front, n_cams=ray_cams)
             hit = np.isfinite(rc) & (rc >= min_cover)
             ray_cov[cv_[hit], cu_[hit]] = True

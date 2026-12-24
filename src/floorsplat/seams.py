@@ -466,7 +466,7 @@ def split_owner(P: np.ndarray, cams: list, band: float = 0.5, bias: list[float] 
     cos_lim = {i: math.cos(math.radians(hd[i] if hd[i] else VIEW_HALF_DEG)) for i in idx}
     for s in range(0, len(P), CHUNK):
         X = P[s:s + CHUNK, :2]
-        D = np.stack([trees[i].query(X, k=1)[0] + bias[i] for i in idx], 1)
+        D = np.stack([trees[i].query(X, k=1, workers=-1)[0] + bias[i] for i in idx], 1)
         dmin = D.min(1)
         cand = D <= dmin[:, None] + band
         best = np.argmin(D, 1)
@@ -479,7 +479,8 @@ def split_owner(P: np.ndarray, cams: list, band: float = 0.5, bias: list[float] 
                 if not len(rows):
                     continue
                 kk = min(VIEW_K, len(views[i][0]))
-                dd, nn = vtrees[i].query(X[rows], k=kk, distance_upper_bound=VIEW_RADIUS)
+                dd, nn = vtrees[i].query(X[rows], k=kk, distance_upper_bound=VIEW_RADIUS,
+                                         workers=-1)
                 dd, nn = dd.reshape(len(rows), kk), nn.reshape(len(rows), kk)
                 valid = np.isfinite(dd) & (dd > 0.05)
                 nn_c = np.where(valid, nn, 0)

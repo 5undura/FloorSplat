@@ -1089,15 +1089,15 @@ def split_sections(names: list[str], plys: dict, layout: dict, secmap: dict, mas
                 if t is None:
                     lone = cand
                     if camtree is not None:
-                        dc, _ = camtree.query(P[lone, :3], k=1)
+                        dc, _ = camtree.query(P[lone, :3], k=1, workers=-1)
                         lone = lone[dc > near_m]
                     keep[lone] = True
                     rescued += len(lone)
                     continue
-                d, _ = t.query(P[cand], k=1, distance_upper_bound=cover)
+                d, _ = t.query(P[cand], k=1, distance_upper_bound=cover, workers=-1)
                 lone = cand[~np.isfinite(d)]
                 if camtree is not None and len(lone):
-                    dc, _ = camtree.query(P[lone, :3], k=1)
+                    dc, _ = camtree.query(P[lone, :3], k=1, workers=-1)
                     lone = lone[dc > near_m]
                 keep[lone] = True
                 rescued += len(lone)

@@ -97,52 +97,63 @@ def read_pairs(db_path: Path, cam: cmodel.Camera, min_inliers: int = 15, min_gap
     return PairData(names, order, kp, pairs)
 
 
+def _median(x: np.ndarray) -> float:
+    """np.median of a 1-D array of finite numbers, without its overhead (tens of thousands of small arrays)."""
+    k = len(x) // 2
+    p = np.partition(x, (k - 1, k) if len(x) % 2 == 0 else k)
+    return float(p[k] if len(x) % 2 else (p[k - 1] + p[k]) * 0.5)
+
+
 def epipolar_px(A: cmodel.Image, B: cmodel.Image, xa: np.ndarray, xb: np.ndarray, focal: float,
-                min_baseline: float = MIN_BASELINE) -> float:
+                min_baseline: float = MIN_BASELINE, Ra: np.ndarray | None = None, Rb: np.ndarray | None = None) -> float:
     """Median distance (px, symmetric Sampson-like) between epipolar lines from the two poses and matches (normalized
-    coords). nan if baseline is short."""
-    Ra, Rb = A.R, B.R
+    coords). nan if baseline is short. Ra, Rb: A.R and B.R if already at hand."""
+    Ra, Rb = A.R if Ra is None else Ra, B.R if Rb is None else Rb
     R = Rb @ Ra.T
     t = B.t - R @ A.t
-    n = float(np.linalg.norm(t))
+    n = math.sqrt(t @ t)
     if n < min_baseline or len(xa) == 0:
         return float("nan")
     t = t / n
     E = np.array([[0, -t[2], t[1]], [t[2], 0, -t[0]], [-t[1], t[0], 0]]) @ R
-    x1 = np.c_[xa, np.ones(len(xa))]
-    x2 = np.c_[xb, np.ones(len(xb))]
-    l2, l1 = x1 @ E.T, x2 @ E
-    d = np.abs(np.sum(x2 * l2, 1)) / np.sqrt(l2[:, 0] ** 2 + l2[:, 1] ** 2 + l1[:, 0] ** 2 + l1[:, 1] ** 2 + 1e-18)
-    return float(np.median(d) * focal)
+    l2, l1 = xa @ E[:, :2].T + E[:, 2], xb @ E[:2, :2] + E[2, :2]
+    d = np.abs(xb[:, 0] * l2[:, 0] + xb[:, 1] * l2[:, 1] + l2[:, 2])
+    d /= np.sqrt(l2[:, 0] ** 2 + l2[:, 1] ** 2 + l1[:, 0] ** 2 + l1[:, 1] ** 2 + 1e-18)
+    return _median(d) * focal
 
 
-def _point_lookup(model: cmodel.Model):
+def _feature_points(model: cmodel.Model) -> tuple[dict[int, np.ndarray], np.ndarray]:
+    """({image id: row in xyz of the 3D point of every feature, -1 = none}, xyz)."""
     if not model.points:
-        return np.zeros(0, np.int64), np.zeros((0, 3))
+        return {}, np.zeros((0, 3))
     ids = np.fromiter(model.points.keys(), np.int64, len(model.points))
     xyz = np.array([p.xyz for p in model.points.values()], float)
     o = np.argsort(ids)
-    return ids[o], xyz[o]
+    ids, xyz = ids[o], xyz[o]
+    rows = {}
+    for iid, im in model.images.items():
+        pid = np.asarray(im.pid, np.int64)
+        i = np.minimum(np.searchsorted(ids, pid), len(ids) - 1)
+        rows[iid] = np.where((pid >= 0) & (ids[i] == pid), i, -1)
+    return rows, xyz
 
 
-def offset_3d(model_pts, A: cmodel.Image, B: cmodel.Image, m: np.ndarray, min_points: int = MIN_POINTS) -> float | None:
+def offset_3d(ra: np.ndarray, rb: np.ndarray, xyz: np.ndarray, m: np.ndarray,
+              min_points: int = MIN_POINTS) -> float | None:
     """Median distance (model units) between the 3D points where the same feature was placed on the two visits. None if
-    too few matches have 3D points in both."""
-    ids, xyz = model_pts
-    if not len(ids) or len(A.pid) == 0 or len(B.pid) == 0:
+    too few matches have 3D points in both. ra, rb: _feature_points rows of the two images."""
+    if len(ra) == 0 or len(rb) == 0:
         return None
-    ok = (m[:, 0] < len(A.pid)) & (m[:, 1] < len(B.pid))
-    m = m[ok]
-    pa, pb = np.asarray(A.pid)[m[:, 0]], np.asarray(B.pid)[m[:, 1]]
-    sel = (pa >= 0) & (pb >= 0)
-    if sel.sum() < min_points:
+    a, b = m[:, 0], m[:, 1]
+    if a.max(initial=0) >= len(ra) or b.max(initial=0) >= len(rb):
+        ok = (a < len(ra)) & (b < len(rb))
+        a, b = a[ok], b[ok]
+    ia, ib = ra[a], rb[b]
+    sel = (ia >= 0) & (ib >= 0)
+    if np.count_nonzero(sel) < max(min_points, 1):
         return None
-    ia = np.clip(np.searchsorted(ids, pa[sel]), 0, len(ids) - 1)
-    ib = np.clip(np.searchsorted(ids, pb[sel]), 0, len(ids) - 1)
-    good = (ids[ia] == pa[sel]) & (ids[ib] == pb[sel])
-    if good.sum() < min_points:
-        return None
-    return float(np.median(np.linalg.norm(xyz[ia[good]] - xyz[ib[good]], axis=1)))
+    d = xyz[ia[sel]] - xyz[ib[sel]]
+    return _median(np.sqrt((d * d).sum(1)))
 
 
 def assess(model: cmodel.Model, pd: PairData, max_offset: float, min_points: int = MIN_POINTS,
@@ -163,7 +174,14 @@ def assess(model: cmodel.Model, pd: PairData, max_offset: float, min_points: int
         if im.camera_id not in focal:
             focal[im.camera_id] = float(camera_to_cv(c)[0][0, 0])
         return focal[im.camera_id]
-    pts = _point_lookup(model)
+    rows, xyz = _feature_points(model)
+    none = np.zeros(0, np.int64)
+    rot = {}
+
+    def R_of(im) -> np.ndarray:
+        if im.id not in rot:
+            rot[im.id] = im.R
+        return rot[im.id]
     out = []
     for pid in (pd.pairs if pids is None else pids):
         if pid not in pd.pairs:
@@ -176,8 +194,9 @@ def assess(model: cmodel.Model, pd: PairData, max_offset: float, min_points: int
         e = float("nan")
         if a in pd.kp and b in pd.kp:
             ok = (m[:, 0] < len(pd.kp[a])) & (m[:, 1] < len(pd.kp[b]))
-            e = epipolar_px(A, B, pd.kp[a][m[ok, 0]], pd.kp[b][m[ok, 1]], (f_of(A) + f_of(B)) / 2)
-        off = offset_3d(pts, A, B, m, min_points)
+            mk = m if ok.all() else m[ok]
+            e = epipolar_px(A, B, pd.kp[a][mk[:, 0]], pd.kp[b][mk[:, 1]], (f_of(A) + f_of(B)) / 2, Ra=R_of(A), Rb=R_of(B))
+        off = offset_3d(rows.get(a, none), rows.get(b, none), xyz, m, min_points)
         kind = "unknown" if off is None else "same" if off < max_offset else "lookalike"
         out.append({"pid": pid, "a": a, "b": b, "off": off, "epi": e, "kind": kind})
     return out

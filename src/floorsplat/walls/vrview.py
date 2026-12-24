@@ -47,7 +47,7 @@ import numpy as np
 
 from ..plyio import GaussianPly
 from .planes import Plane
-from .repair import _blocked, _Grid, _ray_cov_rays, _rng, _seen, _up_vector
+from .repair import _blocked, _Grid, _near_plane, _ray_cov_rays, _rng, _seen, _up_vector
 
 EYE_HEIGHTS = (1.6, 1.2)
 VR_GRID = 1.0
@@ -270,15 +270,13 @@ def vr_seethrough_cells(ply: GaussianPly, planes: list[Plane], j: int, views: di
         pick[i, ks] = True
     xyz = ply.xyz
     reach = max(behind, OLD_BEHIND)
-    sd_all = xyz @ pl.n - pl.d
-    g = np.flatnonzero((sd_all > -(reach + 0.3)) & (sd_all < OLD_FRONT + 0.3)
-                       & pl.contains_uv(pl.uv(xyz), 3.0 * reach))
+    g = _near_plane(xyz, pl, reach, OLD_FRONT)
     off = 0.0
     # only splats inside the plane (0.2 m from edges): neighbouring-plane (corner) splats must not pull the center
     if recenter > 0 and len(g):
         uvg = pl.uv(xyz[g])
         inner = _edge_ok(pl, uvg[:, 0], uvg[:, 1], 0.2)
-        off = _offset(sd_all[g][inner], ply.opacity()[g][inner], recenter)
+        off = _offset((xyz[g[inner]] @ pl.n - pl.d), ply.opacity()[g][inner], recenter)
     res["offset"] = round(off, 4)
     # old window stays at the fitted plane (same as old metric); on-plane/behind use the moved center. In signed
     # distance sd, front = + forward, behind = + backward

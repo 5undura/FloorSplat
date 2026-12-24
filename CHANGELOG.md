@@ -32,6 +32,12 @@ listed under "Upgrading" in that release.
   they were, and a false alarm did no harm. The other 23 are mapped once as before. Each retry takes about as long as the first
   mapping; features and matches are reused.
 
+### Changed: less computing in FloorSplat's own code (same results)
+- The wall see-through measurement, made after train and after finetune, takes about a ninth of the CPU time (150 to 17 s for 3 million
+  splats) and a third less memory. Revisit checks (diagnose, register's refinement) take 2.5 times less. The relative poses of
+  the pair check and the nearest-splat searches of merge now use up to 8 and all CPU cores. All compared outputs were
+  equal or within 2e-13 (experiments/code_speed).
+
 ### Changed after the paper runs of 2026-12-23
 - link: an initial alignment on which at least half of the images (50 or more, spread over 1 m) agree may differ from the
   start size by up to 2.5x (was 1.25x). The start size is a guess; a right placement of room3 was refused because of it.
