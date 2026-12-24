@@ -171,3 +171,17 @@ def test_merging_again_keeps_the_size(tmp_path, entry):
     known[0] = {"kind": "points", "value_m": 2.2, "where": [[0, 0], [2.0, 0]]}
     assert run_merge(pr)[0].ok
     assert schemas.read_json(pr.layout_json)["scale"]["factor"] == pytest.approx(1.25 * 1.1, rel=1e-4)
+
+
+def test_a_length_added_after_the_merge_is_used_by_the_next_run(tmp_path):
+    from floorsplat.stages.base import StageContext
+    from floorsplat.stages.merge import Merge
+    pr, _ = _with_planes(tmp_path, "measured", k=1.2)
+    done = lambda: Merge().is_done(StageContext(pr, None, None, lambda m: None))
+    assert run_merge(pr)[0].ok and done()
+    pr.cfg.scale.known_length = [{"kind": "corridor_width", "value_m": 3.4}]
+    assert not done() and run_merge(pr)[0].ok and done()
+    pr.cfg.scale.known_length = [{"kind": "corridor_width", "value_m": 3.5}]
+    assert not done() and run_merge(pr)[0].ok and done()
+    pr.cfg.scale.known_length = []
+    assert not done() and run_merge(pr)[0].ok and done()

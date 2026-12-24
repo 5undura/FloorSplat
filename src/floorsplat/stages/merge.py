@@ -473,7 +473,7 @@ def _known(project, sp: dict, ref: dict, log) -> dict | None:
         elif it.get("warn"):
             log(f"note: tape {it['kind']}: {it['warn']}")
     comb = kl.combine(items)
-    return {"items": items, **(comb or {"used": 0})}
+    return {"items": items, "given": entries, **(comb or {"used": 0})}
 
 
 def _scale_correction(project, secs, on_plan: list[str], layout: dict, log, sp: dict, ref: dict) -> dict:
@@ -2225,6 +2225,9 @@ class Merge(Stage):
             return None
         if set(lay) != {s.name for s, _ in secs}:
             return "sections changed"
+        tape, used = ctx.project.cfg.scale.known_length or [], (d.get("scale") or {}).get("known_length")
+        if bool(tape) != bool(used) or (used and used.get("given", tape) != tape):
+            return "scale.known_length changed"       # 12-23: a length added after the first merge was never used by `run`
         for s, p in secs:
             try:
                 now = section_ply(ctx.project, s, p)

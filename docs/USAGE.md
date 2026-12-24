@@ -132,7 +132,7 @@ eval.json·stats.json 에 `lichtfeld_overrides` 기록. 비면(기본) 예전 �
   ```
   `model_m`·`points` 는 building.ply 에서 잰 값이라 그때 `merged\layout.json` `scale.factor` (크기 보정이 없었으면 1) 를 `building_factor` 로 같이 적음 (안 적으면 그때 배율을 알아서 쓰고 다음 합치기에도 그대로 씀. 새로 잰 값은 새 항목으로 침).
   도면이 없으면 `where` 대신 `section` 만 적는 것이 쉬움. `section` 도 없으면 복도 폭은 복도 모양 구간에서만, 천장 높이는 모든 구간의 가운데 값으로 잼 → 방마다 천장이 다르면 `section` 을 꼭 적을 것.
-  `--rerun merge` 만 다시 돌리면 됨 (학습 다시 안 함). 결과: 로그 "줄자 실측 n개로 크기 맞춤: x…", `layout.json` `scale.known_length.items` 에
+  합친 뒤에 적거나 고쳐도 그냥 `run` 하면 합치기부터 다시 함. 구간 정합·구간 학습은 다시 안 하지만, 구간이 2개 이상이면 link·joint 는 다시 돌아 시간이 걸리니 첫 실행 전에 적는 것이 좋음. 결과: 로그 "줄자 실측 n개로 크기 맞춤: x…", `layout.json` `scale.known_length.items` 에
   항목마다 보정 전 길이(`model_m`)·보정 뒤(`after_m`)·남은 차이(`resid_pct`). 못 잰 항목은 `error` (그 자리 맞춘 벽 쌍이 없음 등) → 나머지로, 하나도 못 재면 예전 방식.
 - 구간끼리 크기 검사 (늘): 합치기 뒤 구간마다 천장 높이(와 복도 모양 구간의 복도 폭)를 재 2% 넘게 다르면 보고서에 빨간 경고
   (`layout.json` `scale.consistency`). 같은 건물 지하라 천장 높이는 거의 같아야 함 → 다르면 이음부 맞춤·크기 단서 문제.
