@@ -81,12 +81,17 @@ def rot2qvec(R: np.ndarray) -> np.ndarray:
 
 # if right axes stay within this (RMS 3°) of one line, yaw did not change
 MIN_YAW_SPREAD = math.sin(math.radians(3.0)) ** 2
+PATH_STEP = 0.2          # _with_path: step length / radius of the walk
+PATH_SLOPE = 5.0         # deg: steps this far from level count a quarter
+PATH_KEEP = 2.0          # deg: a smaller correction is left out (the bob of a walk is itself worth 1-2 deg)
+PATH_LEVEL = 0.7         # share of steps within PATH_SLOPE of level. Corridors 0.9-1, with stairs up to 0.56
 
 
 def up_direction(R_wc: np.ndarray, C: np.ndarray | None = None) -> tuple[np.ndarray, str]:
     """Up direction (unit vector) in model coordinates, assuming a gimbal camera (level horizon), and the method used.
     - "right_axes": direction most perpendicular to the camera right axes. Needs cameras looking in several directions
-      (yaw).
+      (yaw). With C, also as perpendicular as it can be to the walked path (_with_path): a hand-held phone
+      rolls a degree or two with every bend, which tilted corridors by 4-5 deg along the walk (experiments/corridor).
     - If yaw barely changes (walking one way, or only turning back 180°), right axes collapse onto one line and rotation
       about it is undetermined (pose noise picks it, tens of degrees to 100° off). Then, within the plane perpendicular
       to the right axis: "path_level": direction in which camera centers spread least (route is horizontal) /
@@ -106,7 +111,36 @@ def up_direction(R_wc: np.ndarray, C: np.ndarray | None = None) -> tuple[np.ndar
         g = g / n if n > 1e-9 else v[:, 0]
     if g @ up_mean < 0:
         g = -g
+    if how == "right_axes" and C is not None:
+        g = _with_path(g, rx, np.asarray(C, float))
     return g, how
+
+
+def _with_path(g: np.ndarray, rx: np.ndarray, C: np.ndarray) -> np.ndarray:
+    """Up direction g again, from the right axes rx and the walked path C together: people hold a camera at much the same
+    height. Steps far from level for the current g hardly count, and with too many of them (stairs) g stays as it was."""
+    r = float(np.quantile(np.linalg.norm(C - np.median(C, 0), axis=1), 0.9))
+    d, last = [], 0
+    for i in range(1, len(C)):                       # steps of a fifth of the walk's radius: longer than hand shake
+        v = C[i] - C[last]
+        n = float(np.linalg.norm(v))
+        if n >= PATH_STEP * r > 0:
+            d.append(v / n)
+            last = i
+    if len(d) < 3:
+        return g
+    D = np.array(d)
+    A, g0 = rx.T @ rx / len(rx), g
+
+    def slope(g):
+        return np.degrees(np.arcsin(np.clip(np.abs(D @ g), 0, 1)))
+    for _ in range(10):
+        w = 1 / (1 + (slope(g) / PATH_SLOPE) ** 2) ** 2
+        u = np.linalg.eigh(A + (D * w[:, None]).T @ D / len(D))[1][:, 0]
+        g = u if u @ g >= 0 else -u
+    if (slope(g) < PATH_SLOPE).mean() < PATH_LEVEL or g @ g0 > math.cos(math.radians(PATH_KEEP)):
+        return g0
+    return g
 
 
 def level_rotation(R_wc: np.ndarray, C: np.ndarray | None = None) -> np.ndarray:

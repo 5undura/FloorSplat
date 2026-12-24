@@ -57,6 +57,12 @@ listed under "Upgrading" in that release.
   is then placed on the plan with all its captured rooms at once (`merge.room_hint_images_first`, on). Before, every section was
   placed alone in its room, which left the validation building metres and 90 to 180 degrees off. In 28 simulated runs the group
   landed within 0.11 m, single rooms up to 10 m off (experiments/plan_group). Not yet run on the validation building.
+- Aligning two sections by images: image pairs whose matches all sit on one small thing no longer vote. In public corridor videos an
+  exit sign put one corridor onto another; that pair is now refused, and the public flat gave the same result as before
+  (experiments/corridor). Sections are searched again at the next merge.
+- Levelling a section: up now also comes from the walked path, which is level except on stairs. In handheld corridor videos the
+  tilt went from 4.1 to 1.7 degrees (median of 17) and the guessed size was within 10% in 8 instead of 5. One section on a bridge above
+  a hall got a worse size (experiments/corridor).
 - Aligning two sections by images: each section is now moved as one rigid piece (`colmap/rigid_align.py`). All matches vote
   for one position and size, instead of attaching images one after another, where a wrong first image bent the whole
   section. On a public flat (experiments/rigid_align) with rooms touching the middle of a video, the old search placed 1 of 6;

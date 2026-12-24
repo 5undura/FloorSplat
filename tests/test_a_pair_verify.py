@@ -306,6 +306,24 @@ def test_level_method_normal_walk_is_right_axes():
     assert pv.up_direction(np.array([r.T for r in Rs]), Cs)[1] == "right_axes"
 
 
+def _rolled_walk(z):
+    """A walk that bends left and right, phone 15 deg down and rolling 2 deg with every bend. z: height of the i-th of 100 cameras."""
+    n, yaw = 100, 15 * np.sin(np.linspace(0, 6, 100))
+    R = np.array([Rz(90 + y) @ R_CW0.T @ Rx(-15) @ Rz(y * 2 / 15) for y in yaw])
+    xy = np.cumsum(np.column_stack([-np.sin(np.radians(90 + yaw)), np.cos(np.radians(90 + yaw))]) * 0.15, 0)
+    return R, np.column_stack([xy, [z(i / n) for i in range(n)]])
+
+
+def test_level_uses_the_path_when_the_phone_rolls_with_the_bends(monkeypatch):
+    tilt = lambda R, C: math.degrees(math.acos(min(1.0, pv.up_direction(R, C)[0][2])))  # noqa: E731
+    flat, stairs = _rolled_walk(lambda u: 1.4), _rolled_walk(lambda u: 1.4 + 8 * u)
+    assert pv.up_direction(*flat)[1] == "right_axes" and tilt(*flat) < 1
+    new = tilt(*stairs)
+    monkeypatch.setattr(pv, "_with_path", lambda g, rx, C: g)
+    assert tilt(*flat) > 5
+    assert tilt(*stairs) == pytest.approx(new)                    # stairs: the path says nothing about up
+
+
 # ---------------------------------------------------------------- pass 1 on every Nth image (pass1_stride):
 # interpolation
 def test_slerp_pose_midpoint_and_ends():

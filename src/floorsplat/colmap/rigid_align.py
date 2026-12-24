@@ -6,7 +6,8 @@ bends away although 125 of 150 images "registered". But the poses inside B are a
 Here both sections get their own 3D points (point_triangulator with fixed poses) and all A-B matches vote at once for
 the one similarity that carries B's points onto A's: 7 numbers from hundreds of matches, nothing to drift.
 
-1 pairs    every A-B match whose two features both have a 3D point in their own section -> (X_A, X_B)
+1 pairs    every A-B match whose two features both have a 3D point in their own section -> (X_A, X_B). Image pairs that
+           share only one small thing (an exit sign) are left out: MIN_SPAN
 2 RANSAC   3 matches of one image pair -> similarity. Score = matches that reproject within max_err (radians x focal)
            in both directions: B's point in the A image and A's point in the B image
 3 refine   least squares on the reprojection errors of the agreeing matches (robust), agreeing set taken again
@@ -29,6 +30,7 @@ SCALE_RANGE = (0.25, 4.0)
 RIVAL_M, RIVAL_DEG = 0.75, 20.0
 MAX_REFINE = 600         # matches used per least squares (evenly picked)
 RESID_DEPTH = 5.0        # m: resid_cm of a match farther away is given as if it were this far (the misfit is an angle)
+MIN_SPAN = 0.03          # matches of an image pair spread over less than this x focal (32 px at f = 1080) = one small thing
 MAX_ID = 2147483647
 
 
@@ -153,14 +155,32 @@ def _refine(d, s, R, t, tol, rounds=4, max_n=MAX_REFINE):
     return s, R, t
 
 
+def spans(d: dict) -> np.ndarray:
+    """Per match: how far the matches of its image pair spread in the image (std over both axes, x focal), the smaller of
+    the two images."""
+    _, inv, n = np.unique(d["a"] * MAX_ID + d["b"], return_inverse=True, return_counts=True)
+    out = np.full(len(n), np.inf)
+    for t in ("na", "nb"):
+        x = d[t] - np.stack([np.bincount(inv, d[t][:, k]) / n for k in (0, 1)], 1)[inv]
+        xx, yy, xy = (np.bincount(inv, x[:, i] * x[:, j]) / n for i, j in ((0, 0), (1, 1), (0, 1)))
+        out = np.minimum(out, np.maximum(xx * yy - xy ** 2, 0) ** 0.25)
+    return out[inv]
+
+
 def align(d: dict, CB: np.ndarray, m_per_a: float = 1.0, tol: float = MAX_ERR, tries: int = TRIES,
           seed: int = 0) -> tuple[np.ndarray | None, dict]:
     """d = correspondences(), CB = B camera centres (B units), m_per_a = metres per A unit. -> (4x4 B -> A or None, record)."""
     if not d:
         return None, {"reason": "no matches with 3D points in both sections"}
+    # image pairs that share one small thing do not vote: an exit sign looks the same on every floor, and one put a
+    # corridor onto another floor (experiments/corridor)
+    wide = spans(d) >= MIN_SPAN
+    if not wide.any():
+        return None, {"matches": len(wide), "small": len(wide), "reason": "images share only small things (a sign, a lamp)"}
+    n_all, d = len(wide), {k: v[wide] for k, v in d.items()}
     key = d["a"] * MAX_ID + d["b"]
     _, inv, cnt = np.unique(key, return_inverse=True, return_counts=True)
-    rec = {"matches": int(len(key)), "pairs": int((cnt >= MIN_PAIR).sum())}
+    rec = {"matches": int(len(key)), "pairs": int((cnt >= MIN_PAIR).sum()), "small": n_all - len(key)}
     order = np.argsort(inv, kind="stable")
     start = np.r_[0, np.cumsum(cnt)[:-1]]
     big = np.flatnonzero(cnt >= MIN_PAIR)

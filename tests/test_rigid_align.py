@@ -86,6 +86,20 @@ def test_finds_the_similarity_with_one_match_in_ten_right(pair, tmp_path):
     assert np.abs((C @ S[:3, :3].T + S[:3, 3]) - (C @ truth[:3, :3].T + truth[:3, 3])).max() < 0.03 and rec["votes"] > 300
 
 
+def test_a_shared_sign_alone_does_not_place(tmp_path):
+    """An exit sign that hangs on every floor put a corridor onto another floor (ADVIO, 24 images, 80 points agreed): the
+    image pairs that share only the sign do not vote."""
+    rng = np.random.default_rng(5)
+    sign = np.array([0, 3, 2.2]) + rng.uniform(-.05, .05, (80, 3)) * [1, .2, 1]
+    cams = [(_look(np.array([x, 0, 1.4]), np.array([x / 2, 3, 1.9])), np.array([x, 0, 1.4])) for x in np.linspace(-1, 1, 12)]
+    A = _section(range(1, 13), cams, sign, 0.3, rng)
+    B = _section(range(20, 32), cams, sign, 0.3, rng)
+    d = ra.correspondences(_db(tmp_path / "db.db", A, B), A, B)
+    assert (ra.spans(d) < ra.MIN_SPAN).all() and len(d["a"]) > 1000
+    S, rec = ra.align(d, np.array([im.center for im in B.images.values()]))
+    assert S is None and "small things" in rec["reason"]
+
+
 def test_random_matches_get_few_votes(pair, tmp_path):
     A, B, _, rng = pair
     _, rec = ra.align(ra.correspondences(_db(tmp_path / "db.db", A, B, 1.0, rng), A, B), np.zeros((1, 3)))
