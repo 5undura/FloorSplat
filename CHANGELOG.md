@@ -25,7 +25,12 @@ listed under "Upgrading" in that release.
 ### Added: warning for a section that is bent
 - diagnose reads the vertical from door frames and wall corners in every image and warns when it changes by 4.5 degrees or more along the
   section (`bend` in diagnose.json). In public corridor videos 7 of 11 bent registrations were found, with 1 false alarm in 13 straight
-  ones (a leaning wall). Nothing is corrected; turns about the vertical alone are not seen (experiments/bent_section).
+  ones (a leaning wall). Turns about the vertical alone are not seen (experiments/bent_section).
+- Without a plan and route, register checks this itself and maps a bent section again with another seed, up to 2 times
+  (`register.bend_retries`; 0 = off). Another result is used only if it is straight, has as many images and no larger
+  reprojection error. In public videos 4 of 27 sections were mapped again: one bent section became straight, two stayed as
+  they were, and a false alarm did no harm. The other 23 are mapped once as before. Each retry takes about as long as the first
+  mapping; features and matches are reused.
 
 ### Changed after the paper runs of 2026-12-23
 - link: an initial alignment on which at least half of the images (50 or more, spread over 1 m) agree may differ from the

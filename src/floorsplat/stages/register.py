@@ -32,6 +32,10 @@ With position priors (priors.json) and register.pair_verify: two-pass registrati
      pose_prior_mapper). Stops if numbers match the previous attempt. Folded attempts are moved aside to
      sparse_fold<k>_<time>·sparse_aligned_fold<k>_<time>; if all fold, the best attempt is restored.
      register.json pass2_attempts·folded  (mapper.done)
+     Bent (colmap/bend.py: the vertical of door frames changes along the section): mapping is repeated the same way, at
+     most register.bend_retries times (default auto = 2 without position priors, where 5) is the plain mapper on db.db,
+     else 0), until an attempt is straight with as many images and no larger reprojection error; otherwise the first
+     stays
   7) revisit refinement (register.refine_revisits, colmap/revisit.py): re-select far pairs of db.db with the pass-2
      model (same-feature 3D offset < refine_max_offset_m) -> db_refine.db -> repeat point_triangulator +
      bundle_adjuster over refine_schedule px (colmap/refine/) -> similarity transform to original coords
@@ -152,7 +156,7 @@ from pathlib import Path
 import numpy as np
 
 from .. import schemas
-from ..colmap import anchored, database, fold, model as cmodel, pair_verify, period_repair, revisit, runner, self_join, strata
+from ..colmap import anchored, bend, database, fold, model as cmodel, pair_verify, period_repair, revisit, runner, self_join, strata
 from ..colmap.runner import move_aside, overlaps
 from .base import Stage, StageContext, StageResult, kept_note
 
@@ -539,6 +543,31 @@ def fold_retries(rc) -> int:
         return max(0, int(rc.fold_retries))
     prior_first = rc.pass2_priors or not rc.gimbal_level
     return 0 if (rc.pass2_mapper == "incremental" and prior_first) else 1
+
+
+def bend_retries(rc, priors) -> int:
+    """Bend retry count. null = auto: 2 without position priors, 0 with them (see config.py)."""
+    if rc.bend_retries is not None:
+        return rc.bend_retries
+    return 0 if priors else 2
+
+
+def _bend(m: cmodel.Model, frames: Path) -> dict:
+    """bend.check of a mapped model against the extracted (still distorted) frames."""
+    try:
+        return bend.check(m, frames)
+    except Exception as e:  # noqa: BLE001
+        return {"skipped": f"check failed: {type(e).__name__}: {e}"}
+
+
+def straight_retry(first: dict, att: dict) -> bool:
+    """Whether attempt att may replace a bent attempt: judged straight, nearly as many images, not folded, and no larger
+    reprojection error. The last one does not look at vertical edges, so a leaning wall cannot fool both (in
+    experiments/bent_section the straight one of a section had the smaller error in all 40 pairs)."""
+    a, b = first.get("bend") or {}, att.get("bend") or {}
+    return bool(a.get("bent") and b.get("bent") is False and not att.get("folded")
+                and att["images"] >= 0.95 * first["images"]
+                and (att["reproj_px"] or 0) <= (first["reproj_px"] or 0))
 
 
 def _anch_cand_tag(rc) -> str:
@@ -1129,12 +1158,11 @@ class Register(Stage):
                     return fail(res.message)
                 info = res
             else:
-                sparse.mkdir(parents=True, exist_ok=True)
-                used = self._map(ctx, exe, colmap, db, sparse)
-                if used is None:
-                    old = move_aside(sparse)
-                    return fail(f"COLMAP could not build a model{kept_note(old)}. {NO_MODEL_NEXT}")
-                info = {"mapper": used, "pair_verify": None, "aligned": False}
+                res = self._map_with_retries(ctx, lambda seed: self._map(ctx, exe, colmap, db, sparse, seed),
+                                             {"pair_verify": None})
+                if isinstance(res, StageResult):
+                    return fail(res.message)
+                info = res
             info = self._floor_scale(ctx, info)
             info = {"version": schemas.VERSION, **info, "matcher": rc.matcher, "camera_model": rc.camera_model,
                     "mode": mode}
@@ -1518,7 +1546,8 @@ class Register(Stage):
             out = {"mapper": CMD_PRIOR_MAPPER, "pair_verify": stats, "aligned": False,
                    "model": str(best.relative_to(col).as_posix()), **self._pass2_tags(rc)}
             return self._align(ctx, best, priors, CMD_PRIOR_MAPPER, out)
-        out = self._pass2_with_retries(ctx, colmap, priors, stats)
+        out = self._map_with_retries(ctx, lambda seed: self._pass2_once(ctx, colmap, seed),
+                                     {"pair_verify": stats, **self._pass2_tags(rc)}, priors)
         if isinstance(out, dict) and (col / CAND_INFO).exists():
             try:
                 out["candidates"] = schemas.read_json(col / CAND_INFO)
@@ -1655,72 +1684,70 @@ class Register(Stage):
             ctx.log(f"fold check: cannot read pass-1 reference poses ({e}) -> no rotation comparison")
             return None
 
-    def _pass2_with_retries(self, ctx, colmap, priors: dict, stats: dict) -> dict | StageResult:
-        """Pass 2 -> leveling·prior fit -> fold check. If folded, up to fold_retries more with other seeds.
-        Folded attempts are moved aside to sparse_fold<k>_<time>·sparse_aligned_fold<k>_<time> (never deleted).
-        If all fold, the best attempt (fold.score) is restored to colmap/sparse·sparse_aligned."""
+    def _map_with_retries(self, ctx, once, tags: dict, priors: dict | None = None) -> dict | StageResult:
+        """Mapping (once(seed) fills colmap/sparse) -> with priors: leveling·prior fit -> fold check -> bend check
+        (colmap/bend.py). If folded, up to fold_retries more with other seeds; if bent, up to bend_retries more.
+        Rejected attempts are moved aside to sparse_fold<k>_<time>·sparse_aligned_fold<k>_<time> (never deleted).
+        If all fold, the best attempt (fold.score) is restored to colmap/sparse·sparse_aligned. A retry replaces a
+        bent first attempt only if it is straight, as complete and fits as well (straight_retry)."""
         p, rc = ctx.paths, ctx.project.cfg.register
         col, sparse, aligned_dir = p.colmap, p.sparse, p.colmap / SPARSE_ALIGNED
         ref = None
         attempts: list[dict] = []
         outs: list[dict] = []
-        nret = fold_retries(rc)
-        for k in range(1 + nret):
+        nfold, nbend = fold_retries(rc) if priors else 0, bend_retries(rc, priors)
+        while True:
+            k = len(attempts)
             seed = None if k == 0 else k            # first attempt uses COLMAP's default seed, retries 1, 2, ...
             t0 = time.time()
-            used = self._pass2_once(ctx, colmap, seed)
+            used = once(seed)
             if isinstance(used, StageResult):
                 if not outs:
                     return used
                 attempts.append({"seed": seed, "failed": used.message, "seconds": round(time.time() - t0, 1)})
-                ctx.log(f"warning: pass 2 retry failed -> using best previous attempt ({used.message})")
+                ctx.log(f"warning: mapping again failed -> using best previous attempt ({used.message})")
                 break
             best, n = best_model(sparse)
-            out = {"mapper": used, "pair_verify": stats, "aligned": False, "model": str(best.relative_to(col).as_posix()),
-                   **self._pass2_tags(rc)}
-            out = self._align(ctx, best, priors, used, out)
-            att = {"seed": seed, "mapper": used, "images": n, "aligned": bool(out.get("aligned")),
-                   "seconds": round(time.time() - t0, 1)}
-            if out.get("aligned"):
-                if ref is None:
-                    ref = self._fold_reference(ctx, priors) or False
-                try:
-                    m = fold.fold_metrics(cmodel.read_model(col / out["model"]), out["align"],
-                                          ref.poses if ref else None, priors=priors, far_sigma=rc.fold_far_sigma,
-                                          ref_group=ref.group if ref else None)
-                    why = fold.judge(m, rc.fold_far_frac, rc.fold_resid_m, rc.fold_teleports, rc.fold_rot_frac)
-                except Exception as e:  # noqa: BLE001
-                    m, why = {"error": str(e)}, []
-                att.update({"fold": m, "folded": bool(why), "why": why})
-            else:
-                att.update({"fold": None, "folded": None, "why": ["not fitted to priors, fold check skipped"]})
+            out = {"mapper": used, "aligned": False, **tags}
+            att = {"seed": seed, "mapper": used, "images": n}
             attempts.append(att)
+            if priors:
+                out["model"] = str(best.relative_to(col).as_posix())
+                out = self._align(ctx, best, priors, used, out)
+                att["aligned"] = bool(out.get("aligned"))
+                if att["aligned"] and ref is None:
+                    ref = self._fold_reference(ctx, priors) or False
+                self._fold_check(ctx, att, out, priors, ref)
             outs.append(out)
-            fm = att.get("fold") or {}
-            loc = fold.where(fm)
-            if fm.get("far_m"):
-                ctx.log(f"fold check: >{fm['far_m']:.2f} m from priors {fm.get('far_n')}/{fm.get('n_priors')} "
-                        f"(route error {fm.get('sigma_eff')} m), median residual {fm.get('resid_median_m')} m, "
-                        f"teleports {fm.get('teleports')}, "
-                        f"rotation off {fm.get('rot_bad', '-')}/{fm.get('rot_checked', '-')}")
-            if att["folded"]:
-                ctx.log(f"warning: pass 2 result looks folded ({'; '.join(att['why'])})"
-                        + (f". problem spans: {loc}" if loc else ""))
-            elif loc:
-                ctx.log(f"note: spans far from priors (not folded): {loc}")
-            if not att["folded"]:
-                break                                   # not folded (or undecidable: a retry gives the same)
-            if k >= 1 and fold.same_result(attempts[k - 1].get("fold"), fm):
+            if bend_retries(rc, priors) and not att.get("folded"):
+                m = cmodel.read_model(best)
+                att["reproj_px"] = m.mean_reproj_error()
+                att["bend"] = _bend(m, p.frames)
+                if att["bend"].get("bent"):
+                    ctx.log(f"warning: the section looks bent (vertical edges turn by {att['bend']['bend_deg']:g} deg "
+                            f"near {att['bend']['at']})")
+            att["seconds"] = round(time.time() - t0, 1)
+            if att.get("folded") and k and fold.same_result(attempts[k - 1].get("fold"), att["fold"]):
                 att["same_as_previous"] = True
-                ctx.log("pass 2 retry same as previous attempt -> no more retries (not a seed issue; "
+                ctx.log("mapping again gave the same as the previous attempt -> no more retries (not a seed issue; "
                         "likely route or pairs: check route and video at the problem spans)")
                 break
-            if k < nret:
-                att["moved"] = self._move_attempt(ctx, k + 1)
-                ctx.log(f"retrying pass 2 with seed {k + 1} ({k + 1}/{nret}). folded result {att['moved']}")
+            first = next((a for a in attempts if not a.get("folded")), att)
+            if att.get("folded") and nfold:
+                nfold -= 1
+                again = "folded"
+            elif nbend and (first.get("bend") or {}).get("bent") and not straight_retry(first, att):
+                nbend -= 1
+                again = "bent" if (att.get("bend") or {}).get("bent") else "unusable"
+            else:
+                break                                   # fine, or out of retries
+            att["moved"] = self._move_attempt(ctx, k + 1)
+            ctx.log(f"mapping again with seed {k + 1}. {again} result {att['moved']}")
         # pick the best attempt (the last attempt not moved aside is in colmap/sparse)
         done = [i for i, a in enumerate(attempts) if "failed" not in a]
-        bi = min(done, key=lambda i: fold.score(attempts[i]))
+        # folded ones by residual, others in their order (the first one unless a retry is straight)
+        bi = min(done, key=lambda i: fold.score(attempts[i])[:None if attempts[i].get("folded") else 2])
+        bi = next((i for i in done if straight_retry(attempts[bi], attempts[i])), bi)
         if "moved" in attempts[bi]:
             last = done[-1]
             if "moved" not in attempts[last]:
@@ -1729,13 +1756,42 @@ class Register(Stage):
             for src_name, dst in ((mv.get("sparse"), sparse), (mv.get("aligned"), aligned_dir)):
                 if src_name and (col / src_name).exists():
                     (col / src_name).rename(dst)
-            ctx.log(f"pass 2: of {len(attempts)} attempts, using attempt {bi + 1} (smallest fit residual)"
+        if len(done) > 1:
+            ctx.log(f"of {len(attempts)} mapping attempts, using attempt {bi + 1}"
                     + (" (all folded)" if all(attempts[i].get("folded") for i in done) else ""))
         out = outs[bi]
         attempts[bi]["chosen"] = True
-        out["pass2_attempts"] = attempts
-        out["folded"] = attempts[bi].get("folded")
+        if priors or len(attempts) > 1:
+            out["pass2_attempts"] = attempts
+        if priors:
+            out["folded"] = attempts[bi].get("folded")
         return out
+
+    def _fold_check(self, ctx, att: dict, out: dict, priors: dict, ref) -> None:
+        """Fold check of one attempt into att (fold, folded, why) and the log."""
+        rc = ctx.project.cfg.register
+        if not att["aligned"]:
+            att.update({"fold": None, "folded": None, "why": ["not fitted to priors, fold check skipped"]})
+            return
+        try:
+            m = fold.fold_metrics(cmodel.read_model(ctx.paths.colmap / out["model"]), out["align"],
+                                  ref.poses if ref else None, priors=priors, far_sigma=rc.fold_far_sigma,
+                                  ref_group=ref.group if ref else None)
+            why = fold.judge(m, rc.fold_far_frac, rc.fold_resid_m, rc.fold_teleports, rc.fold_rot_frac)
+        except Exception as e:  # noqa: BLE001
+            m, why = {"error": str(e)}, []
+        att.update({"fold": m, "folded": bool(why), "why": why})
+        loc = fold.where(m)
+        if m.get("far_m"):
+            ctx.log(f"fold check: >{m['far_m']:.2f} m from priors {m.get('far_n')}/{m.get('n_priors')} "
+                    f"(route error {m.get('sigma_eff')} m), median residual {m.get('resid_median_m')} m, "
+                    f"teleports {m.get('teleports')}, "
+                    f"rotation off {m.get('rot_bad', '-')}/{m.get('rot_checked', '-')}")
+        if why:
+            ctx.log(f"warning: pass 2 result looks folded ({'; '.join(why)})"
+                    + (f". problem spans: {loc}" if loc else ""))
+        elif loc:
+            ctx.log(f"note: spans far from priors (not folded): {loc}")
 
     def _move_attempt(self, ctx, k: int) -> dict:
         """Move a folded pass-2 attempt aside: sparse -> sparse_fold<k>_<time>, sparse_aligned ->
@@ -3086,9 +3142,11 @@ class Register(Stage):
         return st
 
     # ---------------------------------------------------------------- single-pass registration (old flow)
-    def _map(self, ctx, exe, colmap, db: Path, sparse: Path) -> str | None:
-        """Run registration and return the method name used. None on failure."""
+    def _map(self, ctx, exe, colmap, db: Path, sparse: Path, seed: int | None = None) -> str | StageResult:
+        """Run registration and return the method name used, or a failure."""
         p, rc = ctx.paths, ctx.project.cfg.register
+        sparse.mkdir(parents=True, exist_ok=True)
+        seed_arg = [] if seed is None else [OPT_MAPPER_SEED, str(seed)]
         if p.priors.exists() and rc.use_floorplan_prior:
             try:
                 n, missing = database.write_pose_priors(db, schemas.read_json(p.priors))
@@ -3098,7 +3156,7 @@ class Register(Stage):
                 ctx.log(f"warning: writing position priors failed: {e} -> mapper")
             if n:
                 r = colmap(CMD_PRIOR_MAPPER, "--database_path", db, "--image_path", p.frames,
-                           "--output_path", sparse, *PRIOR_MAPPER_EXTRA, *map(str, rc.mapper_args))
+                           "--output_path", sparse, *PRIOR_MAPPER_EXTRA, *map(str, rc.mapper_args), *seed_arg)
                 if r.ok and _has_models(sparse):
                     return CMD_PRIOR_MAPPER
                 old = move_aside(sparse, "prior_failed")
@@ -3114,7 +3172,8 @@ class Register(Stage):
             shutil.copy2(db, dbg)
             r = colmap(CMD_VGC, "--database_path", dbg)
             if r.ok:
-                r = colmap(CMD_GLOBAL, "--database_path", dbg, "--image_path", p.frames, "--output_path", sparse)
+                r = colmap(CMD_GLOBAL, "--database_path", dbg, "--image_path", p.frames, "--output_path", sparse,
+                           *([] if seed is None else [OPT_GLOBAL_SEED, str(seed)]))
             if r.ok and _has_models(sparse):
                 return CMD_GLOBAL
             old = move_aside(sparse, "global_failed")
@@ -3123,7 +3182,7 @@ class Register(Stage):
                     f"{kept_note(old)}")
 
         r = colmap(CMD_MAPPER, "--database_path", db, "--image_path", p.frames, "--output_path", sparse,
-                   *map(str, rc.mapper_args))
+                   *map(str, rc.mapper_args), *seed_arg)
         if r.ok and _has_models(sparse):
             return CMD_MAPPER
-        return None
+        return StageResult(False, f"COLMAP could not build a model{kept_note(move_aside(sparse))}. {NO_MODEL_NEXT}")

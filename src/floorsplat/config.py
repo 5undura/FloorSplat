@@ -180,6 +180,11 @@ class RegisterCfg:
     # plain mapper·global·stride 1 depending on seed (SPEED.md sections 2·4). Real corridors 1·2 gave the same numbers
     # on retry, 2~3 hours each (RESULT_5070 3-2·3-3)
     fold_retries: int | None = None
+    # Bend check + retry (colmap/bend.py, experiments/bent_section). If the vertical edges say the section is bent, map
+    # again with other seeds, at most this many times, until one comes out straight; if none does the first stays.
+    # Only mapping is repeated. 0 = no retry (diagnose still warns). null (default) = auto: 2 without position priors
+    # (no plan or route), 0 with them (not measured there, and mapping a long corridor again takes hours)
+    bend_retries: int | None = None
     # fold: fraction of frames over far_m from the prior exceeds this (v4 good 7~10%, folded 14~91%)
     fold_far_frac: float = 0.2
     # far_m = max(1 m, this x route error). route error =
@@ -1158,6 +1163,9 @@ def parse(data: dict) -> ProjectConfig:
     fr = cfg.register.fold_retries
     if fr is not None and (isinstance(fr, bool) or not isinstance(fr, int) or fr < 0):
         raise ConfigError(f"register.fold_retries = {fr!r}: integer >= 0 or null (auto)")
+    br = cfg.register.bend_retries
+    if br is not None and (isinstance(br, bool) or not isinstance(br, int) or br < 0):
+        raise ConfigError(f"register.bend_retries = {br!r}: integer >= 0 or null (auto)")
     dg = cfg.diagnose
     if not isinstance(dg.revisit_check, bool) or isinstance(dg.revisit_min_gap, bool) \
             or not isinstance(dg.revisit_min_gap, int) or dg.revisit_min_gap < 1 \

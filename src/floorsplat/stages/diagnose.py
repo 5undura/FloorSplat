@@ -682,9 +682,15 @@ class Diagnose(Stage):
         except Exception as e:  # noqa: BLE001
             bent = {"skipped": f"check failed: {type(e).__name__}: {e}"}
         if bent.get("bent"):
+            try:                # also for sections without a plan (reg is None there)
+                att = schemas.read_json(p.colmap / "register.json").get("pass2_attempts") or []
+            except Exception:  # noqa: BLE001
+                att = []
+            tries = sum("bend" in a for a in att)
             warn.append(f"the section may be bent: vertical edges turn by {bent['bend_deg']:g} deg along the video, near "
                         f"{bent['at']} (or a leaning wall is in view there). Look at it in a viewer; if it is bent, "
-                        "--rerun register often comes out straight")
+                        + (f"film that spot again more slowly (register already mapped it {tries} times)"
+                           if tries > 1 else "--rerun register often comes out straight"))
         elif bent.get("skipped"):
             ctx.log(f"bend check skipped: {bent['skipped']}")
         orient = orientation_check(m, reg) if in_plan else None

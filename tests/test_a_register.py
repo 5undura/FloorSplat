@@ -1011,3 +1011,136 @@ def test_partly_registered_rule():
     assert not partly_registered({"frac": 0.9, "split": False}, 0.7)
     assert not partly_registered({"frac": 0.1, "split": True}, 0)                  # 0 = never warn
     assert not partly_registered(None, 0.7)
+
+
+def _bends(monkeypatch, *reads):
+    """bend.check gives these readings one after the other (None = check skipped)."""
+    from floorsplat.colmap import bend
+    left = list(reads)
+
+    def check(m, images):
+        assert images.name == "frames"
+        d = left.pop(0)
+        return {"skipped": "x"} if d is None else {"bend_deg": d, "bent": d >= bend.BENT_DEG, "at": "000010.jpg"}
+    monkeypatch.setattr(bend, "check", check)
+    return left
+
+
+def _mapper_sizes(*sizes):
+    """colmap_handlers whose mapper registers these many images, one run after the other."""
+    h, left = colmap_handlers(), list(sizes)
+
+    def mapper(cmd):
+        n = left.pop(0)
+        return n if n == 1 else colmap_handlers(n_images=n)["mapper"](cmd)
+    h["mapper"] = mapper
+    return h
+
+
+@pytest.mark.parametrize("reads, sizes, kept", [
+    ([2.0], [30], 0),                       # straight: nothing is repeated
+    ([None], [30], 0),                      # not judged: nothing is repeated
+    ([9.0, 2.0], [30, 29], 1),              # straight and as complete
+    ([9.0, 7.0, 1.0], [30, 30, 30], 2),
+    ([9.0, 6.0, 5.0], [30, 30, 30], 0),     # never straight (a leaning wall): the first stays
+    ([9.0, 2.0, 7.0], [30, 20, 30], 0),     # straight, but images are missing: goes on
+    ([9.0, None, 2.0], [30, 30, 30], 2),    # not judged: goes on
+    ([9.0], [30, 1], 0),                    # mapping again fails
+])
+def test_register_bent_section_maps_again(tmp_path, monkeypatch, reads, sizes, kept):
+    """No plan, no route (phone video)."""
+    root = make_project(tmp_path / "p")
+    fake = FakeRunner(_mapper_sizes(*sizes))
+    monkeypatch.setattr(runner, "run", fake)
+    left = _bends(monkeypatch, *reads)
+    ctx, logs = ctx_of(root)
+    assert Register().run(ctx).ok and not left
+    assert fake.names() == ["feature_extractor", "sequential_matcher", *["mapper"] * len(sizes), "image_undistorter"]
+    assert [arg(c, "--Mapper.random_seed") for c in fake.calls[3:2 + len(sizes)]] == ["1", "2"][:len(sizes) - 1]
+    col = ctx.paths.colmap
+    info = json.loads((col / "register.json").read_text(encoding="utf-8"))
+    assert cm.count_images(ctx.paths.data_model) == sizes[kept]
+    assert "folded" not in info
+    if len(sizes) == 1:
+        assert "pass2_attempts" not in info and not list(col.glob("sparse_fold*"))
+        return
+    att = info["pass2_attempts"]
+    assert [a.get("chosen", False) for a in att] == [i == kept for i in range(len(sizes))]
+    for i, a in enumerate(att):                 # the others are kept aside
+        assert "failed" in a or ("moved" in a) == (i != kept)
+        assert "moved" not in a or (col / a["moved"]["sparse"]).is_dir()
+
+
+def test_straight_retry_needs_every_sign():
+    from floorsplat.stages.register import straight_retry
+    first = {"bend": {"bent": True}, "images": 100, "reproj_px": 1.0}
+    good = {"bend": {"bent": False}, "images": 95, "reproj_px": 0.9}
+    assert straight_retry(first, good)
+    for bad in ({"reproj_px": 1.01}, {"images": 94}, {"folded": True}, {"bend": {"bent": True}}, {"bend": {"skipped": "x"}}):
+        assert not straight_retry(first, {**good, **bad})
+    assert not straight_retry({**first, "bend": {"bent": False}}, good)
+
+
+def test_register_bend_retries_zero_does_not_look(tmp_path, monkeypatch):
+    root = make_project(tmp_path / "p", extra_yaml="register: {bend_retries: 0}\n")
+    fake = FakeRunner(colmap_handlers())
+    monkeypatch.setattr(runner, "run", fake)
+    left = _bends(monkeypatch, 9.0)
+    assert Register().run(ctx_of(root)[0]).ok
+    assert left == [9.0] and fake.names().count("mapper") == 1
+
+
+def test_register_bent_retry_interrupted_starts_mapping_over(tmp_path, monkeypatch):
+    root = make_project(tmp_path / "p")
+    h = colmap_handlers()
+    ok = h["mapper"]
+
+    def mapper(cmd):
+        if "--Mapper.random_seed" in cmd:
+            raise KeyboardInterrupt
+        return ok(cmd)
+    h["mapper"] = mapper
+    fake = FakeRunner(h)
+    monkeypatch.setattr(runner, "run", fake)
+    _bends(monkeypatch, 9.0)
+    with pytest.raises(KeyboardInterrupt):
+        Register().run(ctx_of(root)[0])
+    fake = FakeRunner(colmap_handlers())
+    monkeypatch.setattr(runner, "run", fake)
+    _bends(monkeypatch, 9.0, 2.0)
+    ctx, _ = ctx_of(root)
+    assert Register().run(ctx).ok
+    assert fake.names() == ["mapper", "mapper", "image_undistorter"]        # features and matches reused
+    info = json.loads((ctx.paths.colmap / "register.json").read_text(encoding="utf-8"))
+    assert [a.get("chosen", False) for a in info["pass2_attempts"]] == [False, True]
+
+
+def test_register_bent_after_fold_retry(tmp_path, monkeypatch):
+    """With a route: a folded attempt is not judged for bends, a straight one replaces the bent one, and pass 1 stays."""
+    root = make_project(tmp_path / "p", extra_yaml="register: {fold_retries: 1, bend_retries: 1, pass2_priors: false}\n")
+    ctx, _ = ctx_of(root)
+    names = _write_priors(ctx)
+    fake = FakeRunner(colmap_handlers())
+    monkeypatch.setattr(runner, "run", fake)
+    _patch_verify(monkeypatch, names, fake)
+    _patch_align_seq(monkeypatch, [FOLD, GOOD, GOOD])
+    left = _bends(monkeypatch, 9.0, 2.0)
+    assert Register().run(ctx).ok and not left
+    assert fake.names()[4:] == ["mapper", "mapper", "mapper", "image_undistorter"]
+    info = json.loads((ctx.paths.colmap / "register.json").read_text(encoding="utf-8"))
+    att = info["pass2_attempts"]
+    assert [a.get("chosen", False) for a in att] == [False, False, True] and "bend" not in att[0]
+    assert info["folded"] is False and (ctx.paths.colmap / "sparse_aligned" / "0").is_dir()
+
+
+def test_config_bend_retries():
+    from floorsplat.config import ConfigError, parse
+    base = {"sections": [{"name": "a", "video": "v.mp4"}]}
+    for bad in (-1, True, 1.5):
+        with pytest.raises(ConfigError):
+            parse({**base, "register": {"bend_retries": bad}})
+    from floorsplat.stages.register import bend_retries
+    rc = parse(base).register
+    assert (bend_retries(rc, None), bend_retries(rc, {"a": 1})) == (2, 0)
+    rc.bend_retries = 1
+    assert bend_retries(rc, {"a": 1}) == 1

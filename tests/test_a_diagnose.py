@@ -313,6 +313,15 @@ def test_diagnose_reports_a_bent_section(tmp_path, monkeypatch):
     assert Diagnose().run(ctx).ok
     d = json.loads(ctx.paths.diagnose.read_text(encoding="utf-8"))
     assert d["bend"]["bent"] and any("may be bent" in w and "f_00031" in w for w in d["warnings"])
+    assert any("--rerun register often" in w for w in d["warnings"])
+    reg = ctx.paths.colmap / "register.json"
+    info = json.loads(reg.read_text(encoding="utf-8")) if reg.exists() else {}
+    reg.parent.mkdir(parents=True, exist_ok=True)
+    reg.write_text(json.dumps({**info, "pass2_attempts": [{"bend": {"bent": True}, "chosen": True}] * 3}), encoding="utf-8")
+    ctx.paths.diagnose.unlink()
+    assert Diagnose().run(ctx).ok
+    d = json.loads(ctx.paths.diagnose.read_text(encoding="utf-8"))
+    assert any("already mapped it 3 times" in w for w in d["warnings"])
 
 
 def test_paired_jumps_long_frame_gaps_are_not_jumps():
