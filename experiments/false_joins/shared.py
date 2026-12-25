@@ -4,12 +4,13 @@ Env FJ = work folder with BE_2_walk/p, E2_2_walk/p (../slugtrails), w/p (../corr
 import sys,os,json,time,pickle,sqlite3,shutil,subprocess; from pathlib import Path; import numpy as np
 from floorsplat.colmap import model as cm, seam_register as sr, rigid_align as ra, database, auto_place as ap
 H=Path(os.environ['FJ']); EX=os.environ.get('COLMAP','colmap'); O=H/'sh'; O.mkdir(exist_ok=True); DB=O/'all.db'
-R={'BE':'BE_2_walk','E2':'E2_2_walk'}
+R=dict(x.split('=') for x in os.environ.get('FLOORS','BE=BE_2_walk E2=E2_2_walk').split())       # held-out floors: FLOORS='PS=PS_2_walk B0=BE_0_walk ...'
+ls=lambda d:sorted(d.iterdir()) if d.exists() else []
 def src(n):
     if n[:3]=='ap.': d=H/'apt'/n[3:]; return sr.Source(n,d/'sparse',d/'images')
     d=(H/R[n[:2]]/'p/sections'/n[3:]) if n[:2] in R else H/'w/p/sections'/n
     d=d/'data_clean' if (d/'data_clean/sparse/0').exists() else d/'data'; return sr.Source(n,d/'sparse/0',d/'images')
-NAMES=[f'{k}.{p.name}' for k,v in R.items() for p in sorted((H/v/'p/sections').iterdir())]+[p.name for p in sorted((H/'w/p/sections').iterdir())]+[f'ap.{p.name}' for p in sorted((H/'apt').iterdir())]
+NAMES=[f'{k}.{p.name}' for k,v in R.items() for p in ls(H/v/'p/sections')]+[p.name for p in ls(H/'w/p/sections')]+[f'ap.{p.name}' for p in ls(H/'apt')]
 def col(*a):
     with open(O/'colmap.log','a') as f: subprocess.run([EX,*map(str,a)],stdout=f,stderr=f,check=True)
 def sel(n,k): return sr.sample_even(n,k)

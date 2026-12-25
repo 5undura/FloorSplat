@@ -7,10 +7,12 @@ group=lambda n:n[:3] if n[0]=='v' else n[:2]        # one building or one video 
 def slug():
     sys.path.insert(0,str(E/'slugtrails')); T={}
     import importlib
-    for k,F in (('BE','BE_2'),('E2','E2_2')):
+    for k,F in (x.replace('_walk','').split('=') for x in os.environ.get('FLOORS','BE=BE_2_walk E2=E2_2_walk').split()):
         sys.argv=['score',F,f'{F}_walk/p','x']; sys.modules.pop('score',None); s=importlib.import_module('score')
         for d in sorted((s.P/'sections').iterdir()):
-            n=d.name; I=sorted(s.cm.read_model(s.mdir(n)).images.values(),key=lambda i:i.name); C,R=s.cams(I); p,Rg=s.gt(n,[i.name for i in I]); M,e,rot=s.fit(C,R,p,Rg); T[f'{k}.{n}']=(M,C,R,p,Rg,e,rot)
+            n=d.name
+            if not (s.mdir(n)/'images.bin').exists(): print('not registered',k,n); continue
+            I=sorted(s.cm.read_model(s.mdir(n)).images.values(),key=lambda i:i.name); C,R=s.cams(I); p,Rg=s.gt(n,[i.name for i in I]); M,e,rot=s.fit(C,R,p,Rg); T[f'{k}.{n}']=(M,C,R,p,Rg,e,rot)
     return T
 def advio():
     sys.path.insert(0,str(E/'corridor')); import gt; T={}; names=[d.name for d in sorted(gt.P.iterdir())]; X,_,_=gt.handeye(names)
@@ -25,7 +27,7 @@ def flat():
         s,Q,t=ra.umeyama(C,p); M=np.eye(4); M[:3,:3]=s*Q; M[:3,3]=t; e=np.linalg.norm(C@M[:3,:3].T+t-p,axis=1); T[f'ap.{d.name}']=(M,C,R,p,Rg,e,np.degrees(Ro.from_matrix(Rg@(Q@R).transpose(0,2,1)).magnitude()))
     return T
 if __name__=='__main__':
-    T={**slug(),**advio(),**flat()}; pickle.dump(T,open('truth.pkl','wb'))
+    T={**slug(),**({} if 'FLOORS' in os.environ else {**advio(),**flat()})}; pickle.dump(T,open('truth.pkl','wb'))
     for n,x in T.items(): print(n,len(x[1]),'err med/max',round(float(np.median(x[5])),2),round(float(x[5].max()),1),'off>1m',int((x[5]>1).sum()))
     def near(a,b,mx,ang):
         d=np.linalg.norm(T[a][3][:,None]-T[b][3][None],axis=2); f=lambda R:R[:,:,2]; c=f(T[a][4])@f(T[b][4]).T; d[c<np.cos(np.radians(ang))]=99; return float(d.min())
