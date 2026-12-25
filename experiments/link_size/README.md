@@ -66,6 +66,40 @@ forced on.
   in the vote (68% to 85%).
 - 31 right joins of the flat: size error of the vote 0.6% (median), 4.3% at most. That rest is not explained by the focal length.
 
+## In placement too?
+**No, not built in.** Placement votes before link, with each section's own focal length. Here both sections were adjusted with the common focal length first,
+as in link, on the images placement picks (60, then 150). All 158 searches of [false_joins](../false_joins) with at least one section the rule applies to
+(SlugTrails 110, ADVIO 48; in 148 it applies to both). The flat is left out: its focal lengths agree.
+
+| | As now | Adjusted, own focal length | Adjusted, common focal length |
+|---|---|---|---|
+| Right joins | 8 | 8 | 8 |
+| Right joins: matched points, median | 252 | 238 | 264 |
+| Right joins: share that agrees, median (least) | 0.891 (0.744) | 0.877 (0.667) | 0.906 (0.755) |
+| Joins at a wrong place | 1 | 0 | 1 |
+| Wrong places with 10 or more points (29): share, median | 0.414 | 0.441 | 0.444 |
+| Size off, 13 corridor and room (60 / 150 images) | -3.7 / -3.8% | -3.0 / -3.2% | **-0.5 / -0.6%** |
+| Size off, 19 a and b (60 / 150 images) | +3.3 / +2.9% | +4.3 / +2.3% | **+0.6 / +1.3%** |
+
+- **No right join gained or lost.** The 8 are 4 pairs, each searched twice. As now, the lowest share is 74%, far from the 60% limit.
+- **Wrong joins: one gone, one new**, both with a section that is folded in itself. 13 a and f go already with their own focal length, so that is not the focal
+  length. 19 a and c (39 points, 25 m off) is new: the second place that fitted equally well (39 of 39 points) no longer did (3 of 39).
+- **The size gets better**, measured against the bridge. E2_2 b and f, with a precise reference: +0.1 / +2.2% now, +2.5 / +2.9% with the common one.
+- **Time:** 4 s per section with 60 images (3 to 16), 11 s with 150 (5 to 41), two programs at a time.
+
+**Link ends at the same result either way.** It votes again after its own adjustment, so it does not keep the start. Whole link, `common_focal` on, from both
+starts:
+
+| Pair | Start apart, size | After link's own vote | After link | Cameras apart at the end, median / largest |
+|---|---|---|---|---|
+| 13 corridor and room | 3.0% | 0.1% | 0.4% | 0.03 / 0.06 m |
+| 19 a and b | 3.9% | 0.2% | 0.5% | 0.05 / 0.09 m |
+| 19 a and e | 0.9% | 0.2% | 0.1% | 0.01 / 0.01 m |
+| E2_2 b and f | 2.5% | 0.1% | under 0.1% | 0.002 / 0.002 m |
+
+- Against the bridge at the end: 13 -1.4% (start as now) and -1.9%, 19 a and b +0.9% and +1.4%. All below the 2% that can be measured.
+- With link turned off, or if it fails, placement's 3 to 4% stays in the result.
+
 ## What does not help
 
 | Idea | Result |
@@ -86,7 +120,8 @@ forced on.
 - Two phone pairs, both with the same phone, and no exact reference for them: the bridge is made by the same program.
 - "One camera" is guessed: same photo size within 5% and focal lengths within 4% of the middle one. Two phone models that close would be mixed up. Then set
   `link.common_focal: false`.
-- Only link does this. Placing sections (`auto_place`, `seam_register`) still votes with each section's own focal length, so its start can be about 3% off.
+- Only link does this. Placing sections (`auto_place`, `seam_register`) still votes with each section's own focal length, so its start can be 3 to 4% off. Link
+  repairs that, see "In placement too?".
 - Splats trained per section keep the shape they had. Joint training uses the common focal length. No splats were trained here.
 - CPU, one thread, COLMAP 4.2.1.
 
@@ -94,6 +129,7 @@ forced on.
 `FJ` = work folder of [false_joins](../false_joins), `COLMAP` = the program.
 `getz.py` (trackers), `clips2.py` (bridge clips, then `floorsplat run`), `refocal.py` (one focal length), `bridge_focal.py`, `bridge.py`, `two_bridges.py` (size by the
 bridge), `ba_size.py` (link's bundle adjustment), `link_bridge.py` (whole link).
+In placement: `place_focal.py` (adjust and vote), `place_table.py`, `place_bridge.py`, `place_link.py`.
 Ideas that did not help: `height.py`, `sigma.py`, `local.py`, `pred.py`, `focaldiff.py`. Trackers: `ref.py`, `four.py`, `sfm4.py`.
 
 ## Sources
