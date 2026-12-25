@@ -47,6 +47,9 @@
   runs) for a later repair
 - bend (12-24, colmap/bend.py, report only): the vertical read from door frames and wall corners must be the same in every image.
   Warning when it moves by 4.5+ deg: the section is bent although every image registered (experiments/bent_section)
+- seam (12-25, colmap/seam.py, report only, videos): matches between images filmed right after each other against their
+  places in the model. Warning where most contradict them (the rest of the video lies on a look-alike place) or where
+  there are none (nothing holds the two parts together) (experiments/silent_fold)
 - if register judged a fold (register.json folded), copy it to warnings with the problem sections
 - excluded = union of checks with evidence the image itself is wrong (teleport, rotation jump, excursion, low
   observations, high reprojection) -> data_clean/sparse/0 (original data/ untouched). 12-03: outside_space,
@@ -72,7 +75,7 @@ from pathlib import Path
 import numpy as np
 
 from .. import schemas
-from ..colmap import bend
+from ..colmap import bend, seam
 from ..colmap import model as cmodel
 from ..colmap.runner import move_aside
 from ..fsutil import is_dir_link
@@ -542,16 +545,48 @@ def diagnose_model(m: cmodel.Model, plan=None, priors: dict | None = None, far_m
             "quality_thresholds": qual["thresholds"], "paired_jumps": pj}
 
 
+def mapped_model(ctx: StageContext, reg: dict | None) -> Path | None:
+    """Folder of the registered model data/ came from (raw images, the ids of db.db)."""
+    from .register import best_model
+    pr = (reg or {}).get("period_repair") or {}
+    rel = pr.get("output") if pr.get("applied") else (reg or {}).get("model")
+    d = ctx.paths.colmap / rel if rel else best_model(ctx.paths.sparse)[0]
+    return d if d is not None and Path(d).exists() else None
+
+
+def seam_check(ctx: StageContext, reg: dict | None) -> dict:
+    """colmap/seam.py on the registered model: do images filmed right after each other agree with it?"""
+    if _photo_input(ctx):
+        return {"skipped": "photos: no video order"}
+    mdir = mapped_model(ctx, reg)
+    if mdir is None or not ctx.paths.db.exists():
+        return {"skipped": "no registered model or db.db"}
+    return seam.check(cmodel.read_model(mdir), ctx.paths.db)
+
+
+def seam_warnings(r: dict, tries: int = 0) -> list[str]:
+    out = []
+    if r.get("wrong"):
+        out.append("a part of the section is probably in the wrong place, from " + ", ".join(
+            f"{w['before']} on (turned by about {w['turn_deg']:.0f} deg against the images just before; {w['against']} matches say so, "
+            f"{w['for']} fit)" for w in r["wrong"][:3]) + ". Look at it in a viewer; "
+            + (f"film that spot again more slowly (register already mapped it {tries} times)" if tries > 1
+               else "--rerun register may place it right"))
+    if r.get("loose"):
+        out.append("nothing holds the section together at " + ", ".join(
+            f"{w['after']} -> {w['before']}" for w in r["loose"][:3])
+            + ": these images share no matches, so the place of the part after it rests on images that may only look the same. "
+              "Look at it in a viewer. If it is wrong, film that spot again more slowly or split the video there")
+    return out
+
+
 def revisit_check(ctx: StageContext, reg: dict | None) -> dict:
     """Revisit consistency (see module docstring). Returns diagnose.json revisit: {"pairs", "median_px", ..., "blocks",
     "kinds", "warn", "message"} or {"skipped": reason}."""
     from ..colmap import revisit
-    from .register import best_model
     p, dc = ctx.paths, ctx.project.cfg.diagnose
-    pr = (reg or {}).get("period_repair") or {}
-    rel = pr.get("output") if pr.get("applied") else (reg or {}).get("model")   # the model data/ came from
-    mdir = p.colmap / rel if rel else best_model(p.sparse)[0]
-    if mdir is None or not Path(mdir).exists():
+    mdir = mapped_model(ctx, reg)
+    if mdir is None:
         return {"skipped": "no registered model"}
     if not p.db.exists():
         return {"skipped": "no db.db"}
@@ -686,12 +721,19 @@ class Diagnose(Stage):
             bent = bend.check(m, p.data / "images")
         except Exception as e:  # noqa: BLE001
             bent = {"skipped": f"check failed: {type(e).__name__}: {e}"}
+        try:                    # also for sections without a plan (reg is None there)
+            att = schemas.read_json(p.colmap / "register.json").get("pass2_attempts") or []
+        except Exception:  # noqa: BLE001
+            att = []
+        tries = sum("bend" in a for a in att)
+        try:
+            parts = seam_check(ctx, reg)
+        except Exception as e:  # noqa: BLE001
+            parts = {"skipped": f"check failed: {type(e).__name__}: {e}"}
+        warn += seam_warnings(parts, tries)
+        if parts.get("skipped"):
+            ctx.log(f"part check skipped: {parts['skipped']}")
         if bent.get("bent"):
-            try:                # also for sections without a plan (reg is None there)
-                att = schemas.read_json(p.colmap / "register.json").get("pass2_attempts") or []
-            except Exception:  # noqa: BLE001
-                att = []
-            tries = sum("bend" in a for a in att)
             warn.append(f"the section may be bent: vertical edges turn by {bent['bend_deg']:g} deg along the video, near "
                         f"{bent['at']} (or a leaning wall is in view there). Look at it in a viewer; if it is bent, "
                         + (f"film that spot again more slowly (register already mapped it {tries} times)"
@@ -797,7 +839,7 @@ class Diagnose(Stage):
                "position_warnings": 0 if pos_ex else len(set(r["outside_space"]) | set(r["far_from_prior"])),
                "route_timing": None if not timing else {k: timing.get(k) for k in (
                    "warn", "spread", "retimed", "anchor_shift_s", "message", "skipped")},
-               "revisit": rv, "paired_jumps": r["paired_jumps"], "bend": bent}
+               "revisit": rv, "paired_jumps": r["paired_jumps"], "bend": bent, "seam": parts}
         from .walls import model_identity
         out["input_model"] = model_identity(p.data_model)
         if orient and orient["tilted"]:

@@ -6,6 +6,13 @@ listed under "Upgrading" in that release.
 
 ## [Unreleased]
 
+### Added: warning for a part of a section on the wrong place
+- In look-alike corridors the rest of a video can be laid on another corridor with every image registered. `diagnose` now compares
+  images filmed right after each other with the model (`colmap/seam.py`) and names the place. On a corridor floor it was not tuned
+  on it warned about 4 of 4 misplaced models and 0 of 9 right ones. A second warning names places where nothing holds the two parts together.
+- Without a plan, `register` maps such a section again like a bent one (`register.bend_retries`, up to 2 times). That repaired 1 of 5
+  sections; the others keep their first model and the warning (experiments/silent_fold).
+
 ### Added: less disk
 - Undistorted training images (`data/images`) are saved at JPEG quality 95 like the frames (`register.image_quality`; -1 =
   COLMAP's default, as before): less than half the size (1.20 instead of 2.63 MB per image), 0.75 dB further from a lossless copy

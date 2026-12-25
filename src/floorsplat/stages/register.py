@@ -32,9 +32,10 @@ With position priors (priors.json) and register.pair_verify: two-pass registrati
      pose_prior_mapper). Stops if numbers match the previous attempt. Folded attempts are moved aside to
      sparse_fold<k>_<time>·sparse_aligned_fold<k>_<time>; if all fold, the best attempt is restored.
      register.json pass2_attempts·folded  (mapper.done)
-     Bent (colmap/bend.py: the vertical of door frames changes along the section): mapping is repeated the same way, at
+     Bent (colmap/bend.py: the vertical of door frames changes along the section) or a part in the wrong place
+     (colmap/seam.py: contradicts the images just before): mapping is repeated the same way, at
      most register.bend_retries times (default auto = 2 without position priors, where 5) is the plain mapper on db.db,
-     else 0), until an attempt is straight with as many images and no larger reprojection error; otherwise the first
+     else 0), until an attempt looks fine with as many images and no larger reprojection error; otherwise the first
      stays
   7) revisit refinement (register.refine_revisits, colmap/revisit.py): re-select far pairs of db.db with the pass-2
      model (same-feature 3D offset < refine_max_offset_m) -> db_refine.db -> repeat point_triangulator +
@@ -156,7 +157,7 @@ from pathlib import Path
 import numpy as np
 
 from .. import schemas
-from ..colmap import anchored, bend, database, fold, model as cmodel, pair_verify, period_repair, revisit, runner, self_join, strata
+from ..colmap import anchored, bend, database, fold, model as cmodel, pair_verify, period_repair, revisit, runner, seam, self_join, strata
 from ..colmap.runner import move_aside, overlaps
 from .base import Stage, StageContext, StageResult, kept_note
 
@@ -566,14 +567,34 @@ def _bend(m: cmodel.Model, frames: Path) -> dict:
         return {"skipped": f"check failed: {type(e).__name__}: {e}"}
 
 
+def _seam(m: cmodel.Model, p) -> dict:
+    """seam.check of a mapped model against the matches of images filmed right after each other."""
+    try:
+        if schemas.read_json(p.frames_done).get("source") == "images":
+            return {"skipped": "photos: no video order"}
+        return seam.check(m, p.db)
+    except Exception as e:  # noqa: BLE001
+        return {"skipped": f"check failed: {type(e).__name__}: {e}"}
+
+
+def looks_off(att: dict) -> bool:
+    """Bent (vertical edges) or a part in the wrong place (images filmed right after each other)."""
+    return bool((att.get("bend") or {}).get("bent") or (att.get("seam") or {}).get("wrong"))
+
+
 def straight_retry(first: dict, att: dict) -> bool:
-    """Whether attempt att may replace a bent attempt: judged straight, nearly as many images, not folded, and no larger
-    reprojection error. The last one does not look at vertical edges, so a leaning wall cannot fool both (in
-    experiments/bent_section the straight one of a section had the smaller error in all 40 pairs)."""
-    a, b = first.get("bend") or {}, att.get("bend") or {}
-    return bool(a.get("bent") and b.get("bent") is False and not att.get("folded")
-                and att["images"] >= 0.95 * first["images"]
-                and (att["reproj_px"] or 0) <= (first["reproj_px"] or 0))
+    """Whether attempt att may replace one that looks off: judged fine by the check that found it and not off by the other
+    one, nearly as many images, not folded, and no larger reprojection error. The last one does not look at vertical
+    edges, so a leaning wall cannot fool both (in experiments/bent_section the straight one of a section had the smaller
+    error in all 40 pairs)."""
+    if not looks_off(first) or looks_off(att) or att.get("folded"):
+        return False
+    a, b = first.get("seam") or {}, att.get("seam") or {}
+    if (first.get("bend") or {}).get("bent") and (att.get("bend") or {}).get("bent") is not False:
+        return False
+    if a.get("wrong") and ("wrong" not in b or len(b["loose"]) > len(a["loose"])):
+        return False
+    return bool(att["images"] >= 0.95 * first["images"] and (att["reproj_px"] or 0) <= (first["reproj_px"] or 0))
 
 
 def _anch_cand_tag(rc) -> str:
@@ -1693,10 +1714,11 @@ class Register(Stage):
 
     def _map_with_retries(self, ctx, once, tags: dict, priors: dict | None = None) -> dict | StageResult:
         """Mapping (once(seed) fills colmap/sparse) -> with priors: leveling·prior fit -> fold check -> bend check
-        (colmap/bend.py). If folded, up to fold_retries more with other seeds; if bent, up to bend_retries more.
+        (colmap/bend.py) and part check (colmap/seam.py). If folded, up to fold_retries more with other seeds; if bent or
+        a part is misplaced, up to bend_retries more.
         Rejected attempts are moved aside to sparse_fold<k>_<time>·sparse_aligned_fold<k>_<time> (never deleted).
         If all fold, the best attempt (fold.score) is restored to colmap/sparse·sparse_aligned. A retry replaces a
-        bent first attempt only if it is straight, as complete and fits as well (straight_retry)."""
+        first attempt that looks off only if it does not, as complete and fits as well (straight_retry)."""
         p, rc = ctx.paths, ctx.project.cfg.register
         col, sparse, aligned_dir = p.colmap, p.sparse, p.colmap / SPARSE_ALIGNED
         ref = None
@@ -1733,6 +1755,11 @@ class Register(Stage):
                 if att["bend"].get("bent"):
                     ctx.log(f"warning: the section looks bent (vertical edges turn by {att['bend']['bend_deg']:g} deg "
                             f"near {att['bend']['at']})")
+                att["seam"] = _seam(m, p)
+                if att["seam"].get("wrong"):
+                    w = att["seam"]["wrong"][0]
+                    ctx.log(f"warning: a part looks misplaced from {w['before']} on (matches with the images just before: "
+                            f"{w['against']} against its place, {w['for']} for it)")
             att["seconds"] = round(time.time() - t0, 1)
             if att.get("folded") and k and fold.same_result(attempts[k - 1].get("fold"), att["fold"]):
                 att["same_as_previous"] = True
@@ -1743,9 +1770,10 @@ class Register(Stage):
             if att.get("folded") and nfold:
                 nfold -= 1
                 again = "folded"
-            elif nbend and (first.get("bend") or {}).get("bent") and not straight_retry(first, att):
+            elif nbend and looks_off(first) and not straight_retry(first, att):
                 nbend -= 1
-                again = "bent" if (att.get("bend") or {}).get("bent") else "unusable"
+                again = ("bent" if (att.get("bend") or {}).get("bent") else
+                         "misplaced" if looks_off(att) else "unusable")
             else:
                 break                                   # fine, or out of retries
             att["moved"] = self._move_attempt(ctx, k + 1)

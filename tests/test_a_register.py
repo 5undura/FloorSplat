@@ -1081,6 +1081,54 @@ def test_straight_retry_needs_every_sign():
     assert not straight_retry({**first, "bend": {"bent": False}}, good)
 
 
+def _seams(monkeypatch, *wrong):
+    """seam.check finds this many misplaced parts, one mapping after the other (None = check skipped)."""
+    from floorsplat.colmap import seam
+    left = list(wrong)
+    place = {"after": "000009.jpg", "before": "000010.jpg", "for": 3, "against": 500, "turn_deg": 40.0}
+
+    def check(m, db):
+        assert db.name == "db.db"
+        n = left.pop(0)
+        return {"skipped": "x"} if n is None else {"wrong": [place] * n, "loose": [], "worst_share": 0.9}
+    monkeypatch.setattr(seam, "check", check)
+    return left
+
+
+@pytest.mark.parametrize("wrong, bends, kept", [
+    ([0], [2.0], 0),
+    ([1, 0], [2.0, 2.0], 1),
+    ([1, 1, 0], [None, None, None], 2),     # no vertical edges to judge by: this check decides
+    ([1, 0, 0], [2.0, 9.0, 2.0], 2),        # the second one is bent instead: goes on
+    ([1, None, 1], [2.0, 2.0, 2.0], 0),     # never right: the first stays
+])
+def test_register_misplaced_part_maps_again(tmp_path, monkeypatch, wrong, bends, kept):
+    root = make_project(tmp_path / "p")
+    fake = FakeRunner(colmap_handlers())
+    monkeypatch.setattr(runner, "run", fake)
+    _bends(monkeypatch, *bends)
+    left = _seams(monkeypatch, *wrong)
+    ctx, logs = ctx_of(root)
+    assert Register().run(ctx).ok and not left
+    assert fake.names().count("mapper") == len(wrong)
+    info = json.loads((ctx.paths.colmap / "register.json").read_text(encoding="utf-8"))
+    if len(wrong) > 1:
+        assert [a.get("chosen", False) for a in info["pass2_attempts"]] == [i == kept for i in range(len(wrong))]
+
+
+def test_misplaced_retry_needs_every_sign():
+    from floorsplat.stages.register import straight_retry
+    ok = {"wrong": [], "loose": []}
+    first = {"seam": {"wrong": [1], "loose": []}, "images": 100, "reproj_px": 1.0}
+    good = {"seam": ok, "images": 95, "reproj_px": 0.9}
+    assert straight_retry(first, good)
+    for bad in ({"reproj_px": 1.01}, {"images": 94}, {"folded": True}, {"bend": {"bent": True}}, {"seam": {"skipped": "x"}},
+                {"seam": {"wrong": [1], "loose": []}}, {"seam": {"wrong": [], "loose": [1]}}):
+        assert not straight_retry(first, {**good, **bad})
+    assert not straight_retry({**first, "seam": ok}, good)
+    assert not straight_retry({**first, "bend": {"bent": True}}, {**good, "bend": {"skipped": "x"}})
+
+
 def test_register_bend_retries_zero_does_not_look(tmp_path, monkeypatch):
     root = make_project(tmp_path / "p", extra_yaml="register: {bend_retries: 0}\n")
     fake = FakeRunner(colmap_handlers())

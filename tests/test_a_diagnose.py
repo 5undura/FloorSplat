@@ -324,6 +324,24 @@ def test_diagnose_reports_a_bent_section(tmp_path, monkeypatch):
     assert any("already mapped it 3 times" in w for w in d["warnings"])
 
 
+def test_diagnose_reports_a_misplaced_and_a_loose_part(tmp_path, monkeypatch):
+    from floorsplat.stages import diagnose
+    p, ctx = setup(tmp_path)
+    place = {"after": "f_00030_000290.jpg", "before": "f_00031_000300.jpg", "for": 3, "against": 500, "turn_deg": 40.0}
+    monkeypatch.setattr(diagnose, "seam_check", lambda ctx, reg: {"wrong": [place], "loose": [], "worst_share": 0.9})
+    assert Diagnose().run(ctx).ok
+    d = json.loads(ctx.paths.diagnose.read_text(encoding="utf-8"))
+    assert d["seam"]["wrong"] and any("wrong place, from f_00031_000300.jpg on" in w for w in d["warnings"])
+    w = diagnose.seam_warnings({"wrong": [place], "loose": [place]}, tries=3)
+    assert "already mapped it 3 times" in w[0] and "share no matches" in w[1]
+    assert diagnose.seam_warnings({"wrong": [], "loose": []}) == [] == diagnose.seam_warnings({"skipped": "x"})
+    monkeypatch.undo()
+    assert "skipped" in diagnose.seam_check(ctx, None)              # no db.db
+    ctx.paths.frames_done.parent.mkdir(parents=True, exist_ok=True)
+    ctx.paths.frames_done.write_text(json.dumps({"source": "images"}), encoding="utf-8")
+    assert "photos" in diagnose.seam_check(ctx, None)["skipped"]
+
+
 def test_paired_jumps_long_frame_gaps_are_not_jumps():
     names, C = _walk()
     fr = np.arange(300) * 10

@@ -244,6 +244,10 @@ Order: frame extraction → (route positions) → registration → diagnosis (dr
   (On real test corridors 1 and 2, retries gave the same numbers and took 2–3 hours each.) For the old behavior, `fold_retries: 2`. The ranges are in `register.json` `pass2_attempts` `fold.segments`
 - **Mapping a bent section again (`bend_retries`, automatic by default)**: without space and route, if the vertical of door frames and wall corners changes along the section (it is bent), it is mapped again with another seed, up to 2 times.
   A result is used only if it is straight, has nearly as many photos and no larger reprojection error; otherwise the first stays. `bend_retries: 0` turns it off. With space and route the default is 0 (`experiments/bent_section`)
+  The same happens when the matches between images filmed right after each other contradict their places in the model (the rest of the video was laid on another, similar corridor; `experiments/silent_fold`)
+- **Warning for a misplaced part (diagnose)**: `a part of the section is probably in the wrong place, from <image> on` means everything after that image is likely somewhere else.
+  `nothing holds the section together at <image> -> <image>` means the images before and after share nothing, so the place of the later part cannot be trusted (it may be right). Look at it in a viewer.
+  Usually a fast turn past a bare wall. If it is wrong, film that spot again more slowly or split the video there into two sections
 - **Revisit refinement (on by default, `refine_revisits: true`)**: fixes double images, where two visits to the same place in one video do not line up and objects appear twice.
   After pass 2, all distant pairs are checked again with the pass-2 model, keeping only "same place" pairs (the 3D positions of the same feature within 0.6 m) and **dropping look-alike different places** such as evacuation plans and signs,
   then triangulation + BA are run 5 times with tolerance 80 → 40 → 20 → 10 → 4 px (intrinsics fixed; only the last two when nothing is off) → aligned to the original coordinates → `colmap\sparse_refined\0`.

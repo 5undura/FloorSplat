@@ -189,8 +189,9 @@ class RegisterCfg:
     # plain mapper·global·stride 1 depending on seed (SPEED.md sections 2·4). Real corridors 1·2 gave the same numbers
     # on retry, 2~3 hours each (RESULT_5070 3-2·3-3)
     fold_retries: int | None = None
-    # Bend check + retry (colmap/bend.py, experiments/bent_section). If the vertical edges say the section is bent, map
-    # again with other seeds, at most this many times, until one comes out straight; if none does the first stays.
+    # Bend check + retry (colmap/bend.py, experiments/bent_section). If the vertical edges say the section is bent, or
+    # images filmed right after each other say a part is in the wrong place (colmap/seam.py, experiments/silent_fold), map
+    # again with other seeds, at most this many times, until one comes out fine; if none does the first stays.
     # Only mapping is repeated. 0 = no retry (diagnose still warns). null (default) = auto: 2 without position priors
     # (no plan or route), 0 with them (not measured there, and mapping a long corridor again takes hours)
     bend_retries: int | None = None

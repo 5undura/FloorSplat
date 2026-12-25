@@ -32,7 +32,7 @@ figure; single sections agree with it to 0.02 to 0.37 m, so differences below th
 | E2_2, walk | 8 | 6 | 1 (e, 0.7 m at most) | 0.02 to 0.32 m |
 
 - **Worst case, BE_2 b**: 339 of 339 images registered and no warning, but the last 9 s (77 images, walking back out of a dead end) sit in the
-  same corridor turned by 180 degrees, 17 m off. Three more runs with other seeds gave the same (`repeat.py`).
+  same corridor turned by 180 degrees, 17 m off. Three more runs with other seeds gave the same (`repeat.py`). `diagnose` warns about it now (`../silent_fold`).
 - Sections come apart where the walker turns: at the standing turns as recorded, at the corners and dead ends in the walk arm.
 - **One run is not a verdict.** BE_2 c as recorded got 169 of 829 images and failed; the same features and matches later gave 781 in three more runs out
   of three (one or two mapper threads). The table has the later run. The walk arm hardly moved: b, c, d and e with three other seeds each gave models of the
