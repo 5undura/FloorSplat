@@ -84,7 +84,7 @@ class FakeRunner:
     def key(self, cmd):
         return cmd[1] if len(cmd) > 1 else cmd[0]
 
-    def __call__(self, cmd, log_file=None, echo=None, timeout=None, keep=400):
+    def __call__(self, cmd, log_file=None, echo=None, timeout=None, keep=400, idle=None):
         cmd = [str(c) for c in cmd]
         self.calls.append(cmd)
         h = self.handlers.get(self.key(cmd))

@@ -4,7 +4,6 @@ import json
 import sqlite3
 from contextlib import closing
 from pathlib import Path
-from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -14,6 +13,7 @@ from test_z_merge_review import _merge, _project
 
 from floorsplat import schemas
 from floorsplat.colmap import auto_place, model as cm, seam_register as sr, sfm_link
+from floorsplat.colmap.runner import ToolResult
 from floorsplat.project import Project
 from floorsplat.stages import merge as mg, qa
 
@@ -180,8 +180,8 @@ def test_features_of_a_section_are_extracted_once(tmp_path, monkeypatch):
                 add(opt["--merged_database_path"], [n for n, _ in rows(opt[f"--database_path{k}"])])
         else:                                        # matching: far enough, the database is complete
             seen.append(rows(opt["--database_path"]))
-            return SimpleNamespace(ok=False, code=1)
-        return SimpleNamespace(ok=True, code=0)
+            return ToolResult(1)
+        return ToolResult(0)
     monkeypatch.setattr(sr.runner, "run", colmap)
     opts = sr.Opts(select="even", max_images=6, features=tmp_path / "feat")
     for b in "bc":

@@ -195,6 +195,14 @@ def test_runner_sets_timed_out_flag():
     assert r.ok and not r.timed_out
 
 
+def test_runner_idle_stops_only_a_silent_command():
+    slow = "import time\nfor i in range(9):\n    print(i, flush=True)\n    time.sleep(0.4)\n"      # 3.6 s in all
+    r = runner.run([sys.executable, "-c", slow], idle=3)
+    assert r.ok and not r.timed_out and r.tail[-1] == "8"
+    r = runner.run([sys.executable, "-c", "import time\nprint('start', flush=True)\ntime.sleep(60)\n"], idle=0.6)
+    assert r.code == -9 and r.timed_out and r.tail[-1] == "stopped: no output for 0.01 min"
+
+
 def test_poses_sigkill_is_not_called_timeout(tmp_path, monkeypatch):
     root, ctx, logs, log, fk = TV.setup(tmp_path, monkeypatch)
     kill = ("os.kill(os.getpid(), signal.SIGKILL)" if os.name != "nt"

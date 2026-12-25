@@ -6,6 +6,11 @@ listed under "Upgrading" in that release.
 
 ## [Unreleased]
 
+### Fixed: slow feature matching was stopped after an hour while placing sections
+- Placing sections from images (`auto_place`, seam image alignment) stopped every COLMAP command after 60 minutes, also when it was still
+  working. Learned features (`merge.seam_extract_args`) on a CPU take longer than that, and each rerun started over. Now a command is only
+  stopped after 60 minutes without any output, and the log says so instead of "code -9".
+
 ### Fixed: link let sections pull at each other through a few look-alike points
 - Two sections that share fewer than `link.min_tracks` (50) 3D points are no longer tied in the bundle adjustment, and a section tied to
   nothing keeps its placement. Before, 10 of 18 such sections changed size by more than 3% (up to 23%), and one bent a right neighbour. In 1 of 19

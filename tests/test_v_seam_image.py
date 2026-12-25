@@ -141,7 +141,7 @@ class FakeColmap:
         self.calls, self.gt = [], {f"b__{n}": (R, C) for n, R, C in gtB}
         self.rng, self.noise, self.wrong = np.random.default_rng(1), noise, set(wrong)
 
-    def __call__(self, cmd, log_file=None, echo=None, timeout=None, keep=400):
+    def __call__(self, cmd, log_file=None, echo=None, timeout=None, keep=400, idle=None):
         args = dict(zip(cmd[2::2], cmd[3::2]))
         self.calls.append((cmd[1], list(cmd[2::2])))
         op = cmd[1]
@@ -219,6 +219,20 @@ def test_align_pair_fake_colmap(tmp_path, monkeypatch):
     S2, rec2 = sr.align_pair("colmap", a, b, np.eye(4), MB0, tmp_path / "w", sr.Opts(), extract_args=["--X", "1"])
     assert len(fake.calls) == n0 and rec2.get("cached") and np.allclose(S, S2)
     assert sorted(p.name for p in (tmp_path / "B" / "images").iterdir())[0] == "b_0000.jpg"
+
+
+def test_a_stopped_command_says_why(tmp_path, monkeypatch):
+    a, b, B, MB0 = pair_setup(tmp_path)
+    fake = FakeColmap(B)
+
+    def run(cmd, **kw):
+        assert kw["idle"] == sr.IDLE and kw.get("timeout") is None          # no limit on the whole time
+        if cmd[1] == "matches_importer":
+            return ToolResult(-9, ["block 3", "stopped: no output for 60 min"], timed_out=True)
+        return fake(cmd, **kw)
+    monkeypatch.setattr(runner, "run", run)
+    S, rec = sr.align_pair("colmap", a, b, np.eye(4), MB0, tmp_path / "w", sr.Opts())
+    assert S is None and "matches_importer failed (stopped: no output for 60 min)" in rec["reason"]
 
 
 def test_a_refused_result_stays_refused_when_reused(tmp_path, monkeypatch):

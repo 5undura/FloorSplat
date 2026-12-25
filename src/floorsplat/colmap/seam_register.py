@@ -72,7 +72,8 @@ MAX_CHANGE_DEG = 20.0      # max rotation change from the start placement (deg)
 MAX_SCALE_RATIO = 1.4      # max scale ratio vs the start placement
 BA_ROUNDS = 2              # bundle_adjuster rounds (point_triangulator re-run in between)
 REG_ROUNDS = 3             # image_registrator rounds (point_triangulator in between, incl. attached B)
-TIMEOUT = 3600             # per COLMAP command (s)
+IDLE = 3600                # stop a COLMAP command that printed nothing for this long (s). It reports each image and each block of
+                           # pairs: at most 67 s apart with SIFT on a CPU, but one command with learned features takes over an hour
 VERSION = 8   # 4: one DB camera per model camera (12-07), 5: rigid alignment first (12-23), 6: its residual capped in depth, 7: second places found, 8: signs do not vote
 RIGID_VOTES = 30           # 3D points of B that must land on their match in A (rigid alignment)
 RIGID_IMAGES = 6           # images of B with matches on that similarity
@@ -438,7 +439,10 @@ def align_pair(exe: str | None, a: Source, b: Source, MA: np.ndarray, MB: np.nda
 
     def colmap(*args) -> runner.ToolResult:
         log(f"seam image alignment {b.name} -> {a.name}: COLMAP {args[0]}")
-        return runner.run([exe, *args], log_file=clog, timeout=TIMEOUT)
+        return runner.run([exe, *args], log_file=clog, idle=IDLE)
+
+    def cause(r: runner.ToolResult) -> str:
+        return r.tail[-1] if r.timed_out else f"code {r.code}"
 
     def fail(msg: str, cache: bool = True) -> tuple[None, dict]:
         """cache: store in result.json only failures that repeat with the same input
@@ -470,7 +474,7 @@ def align_pair(exe: str | None, a: Source, b: Source, MA: np.ndarray, MB: np.nda
                 c.execute("UPDATE images SET name = ? || substr(name, 4)", (f"{tag}__",))          # s__x.jpg -> a__x.jpg
         r = colmap("database_merger", "--database_path1", parts[0], "--database_path2", parts[1], "--merged_database_path", db)
         if not r.ok:
-            return fail(f"database_merger failed (code {r.code})", cache=False)
+            return fail(f"database_merger failed ({cause(r)})", cache=False)
         for f in parts:
             f.unlink()
     else:
@@ -478,7 +482,7 @@ def align_pair(exe: str | None, a: Source, b: Source, MA: np.ndarray, MB: np.nda
             for c, idx in grp.items():
                 r = _extract(colmap, db, work / f"img_{tag}_cam{c}", tag, src, names, idx, m.cameras[c], extract_args)
                 if not r.ok:
-                    return fail(f"feature_extractor failed ({tag} camera {c}, code {r.code})", cache=False)
+                    return fail(f"feature_extractor failed ({tag} camera {c}, {cause(r)})", cache=False)
     ids = database.read_images(db)
     for tag, m, src, names, grp in sides:
         for c, idx in grp.items():
@@ -509,7 +513,7 @@ def align_pair(exe: str | None, a: Source, b: Source, MA: np.ndarray, MB: np.nda
     r = colmap("matches_importer", "--database_path", db, "--match_list_path", work / "pairs.txt", "--match_type", "pairs",
                *map(str, match_args))
     if not r.ok:
-        return fail(f"matches_importer failed (code {r.code})", cache=False)
+        return fail(f"matches_importer failed ({cause(r)})", cache=False)
     cams = {}
     for c in grpA:
         cam, d = ma.cameras[c], dbcam[("a", c)]
@@ -527,7 +531,7 @@ def align_pair(exe: str | None, a: Source, b: Source, MA: np.ndarray, MB: np.nda
                "--output_path", work / "tri", "--clear_points", "1", "--refine_intrinsics", "0",
                "--Mapper.ba_refine_focal_length", "0", "--Mapper.ba_refine_extra_params", "0")
     if not (r.ok and (work / "tri" / "images.bin").exists()):
-        return fail(f"point_triangulator failed (code {r.code})", cache=False)
+        return fail(f"point_triangulator failed ({cause(r)})", cache=False)
     tri = cmodel.read_model(work / "tri")
     rec["points_a"] = tri.num_points
     if tri.num_points < MIN_POINTS:
@@ -555,7 +559,7 @@ def align_pair(exe: str | None, a: Source, b: Source, MA: np.ndarray, MB: np.nda
         r = colmap("image_registrator", "--database_path", db, "--input_path", cur, "--output_path", rd)
         if not (r.ok and (rd / "images.bin").exists()):
             if reg_dir is None:
-                return fail(f"image_registrator failed (code {r.code})", cache=False)
+                return fail(f"image_registrator failed ({cause(r)})", cache=False)
             break
         m = cmodel.read_model(rd)
         n = sum(1 for im in m.images.values() if im.name.startswith("b__") and _registered(m, im))
@@ -602,7 +606,7 @@ def align_pair(exe: str | None, a: Source, b: Source, MA: np.ndarray, MB: np.nda
                    "--BundleAdjustmentCeres.max_num_iterations", "100", *runner.BA_STOP)
         if not (r.ok and (bd / "images.bin").exists()):
             if k == 1:
-                return fail(f"bundle_adjuster failed (code {r.code})", cache=False)
+                return fail(f"bundle_adjuster failed ({cause(r)})", cache=False)
             break
         cur = bd
         if k < BA_ROUNDS:

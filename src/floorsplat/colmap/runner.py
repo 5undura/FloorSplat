@@ -29,7 +29,7 @@ class ToolResult:
     code: int
     tail: list[str] = field(default_factory=list)   # last output lines (stdout+stderr combined)
     cancelled: bool = False                          # stopped by cancel (cancel_scope Event)
-    timed_out: bool = False                          # stopped by run(timeout=) (code -9; -9 alone may be the OOM killer)
+    timed_out: bool = False                          # stopped by run(timeout= / idle=) (code -9; -9 alone may be the OOM killer)
 
     @property
     def ok(self) -> bool:
@@ -245,8 +245,9 @@ def _kill_tree(p: subprocess.Popen) -> None:
 
 
 def _watch(p: subprocess.Popen, ev: threading.Event | None, deadline: float | None, hit: list,
-           done: threading.Event) -> None:
-    """Kill the process tree on cancel (ev) or timeout (deadline, time.monotonic). hit[0]=cancel, hit[1]=timeout.
+           done: threading.Event, idle: float | None = None, seen: list | None = None) -> None:
+    """Kill the process tree on cancel (ev), timeout (deadline, time.monotonic) or silence (idle seconds since seen[0],
+    the time of the last output line). hit[0]=cancel, hit[1]=what stopped it.
     Watches until done (output reading finished): even if the direct child exits, a grandchild holding the pipe keeps
     reading open."""
     while not done.is_set():
@@ -254,8 +255,13 @@ def _watch(p: subprocess.Popen, ev: threading.Event | None, deadline: float | No
             hit[0] = True
             _kill_tree(p)
             return
-        if deadline is not None and time.monotonic() >= deadline:
-            hit[1] = True
+        now = time.monotonic()
+        if deadline is not None and now >= deadline:
+            hit[1] = "timeout"
+            _kill_tree(p)
+            return
+        if idle is not None and now - seen[0] >= idle:
+            hit[1] = f"no output for {idle / 60:g} min"
             _kill_tree(p)
             return
         done.wait(0.1)
@@ -263,11 +269,13 @@ def _watch(p: subprocess.Popen, ev: threading.Event | None, deadline: float | No
 
 def run(cmd: list[str], log_file: Path | None = None, echo: Callable[[str], None] | None = None,
         timeout: float | None = None, keep: int = 400, env: dict | None = None,
-        cwd: Path | None = None) -> ToolResult:
+        cwd: Path | None = None, idle: float | None = None) -> ToolResult:
     """Run a command. Output (stdout+stderr) is appended to log_file; returns the last keep lines.
     code=127 if the executable is missing. COLMAP writes results to stderr (glog), so both are merged.
     If the cancel_scope Event is set, kill the process (and children) and set cancelled=True.
     After timeout (seconds), kill the process (and children) even if output continues; code=-9 ("stopped: timeout"), timed_out=True.
+    idle (seconds): the same once no output line came for that long ("stopped: no output for N min"); a slow command that
+    still reports progress keeps running.
     env, cwd: passed to Popen as is (LingBot: flashinfer stub module on PYTHONPATH, run from the repo folder)."""
     cmd = [str(c) for c in cmd]
     ev = _cancel
@@ -299,13 +307,15 @@ def run(cmd: list[str], log_file: Path | None = None, echo: Callable[[str], None
             return ToolResult(127, [msg])
         _assign_job(p)             # Windows: killed with FloorSplat (no-op elsewhere)
         assert p.stdout is not None
-        hit = [False, False]
+        hit = [False, ""]
+        seen = [time.monotonic()]
         done = threading.Event()
         deadline = None if timeout is None else time.monotonic() + float(timeout)
-        if ev is not None or deadline is not None:
-            threading.Thread(target=_watch, args=(p, ev, deadline, hit, done), daemon=True).start()
+        if ev is not None or deadline is not None or idle is not None:
+            threading.Thread(target=_watch, args=(p, ev, deadline, hit, done, idle, seen), daemon=True).start()
         try:
             for raw in p.stdout:
+                seen[0] = time.monotonic()
                 line = decode_line(raw).rstrip("\r\n")
                 tail.append(line)
                 if f:
@@ -321,9 +331,9 @@ def run(cmd: list[str], log_file: Path | None = None, echo: Callable[[str], None
             done.set()
         if hit[1] and not hit[0]:
             code = -9
-            tail.append("stopped: timeout")
+            tail.append(f"stopped: {hit[1]}")
             if f:
-                f.write("stopped: timeout\n")
+                f.write(f"stopped: {hit[1]}\n")
         if hit[0]:
             tail.append("stopped: cancelled")
             if f:
