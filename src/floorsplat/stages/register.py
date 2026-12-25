@@ -545,6 +545,12 @@ def fold_retries(rc) -> int:
     return 0 if (rc.pass2_mapper == "incremental" and prior_first) else 1
 
 
+def undistort_args(rc) -> list[str]:
+    """Size and quality of data/images (image_undistorter options, checked with -h on COLMAP 4.2.1)."""
+    out = [] if rc.image_quality == -1 else ["--jpeg_quality", str(rc.image_quality)]
+    return out + (["--max_image_size", str(rc.image_max_size)] if rc.image_max_size else [])
+
+
 def bend_retries(rc, priors) -> int:
     """Bend retry count. null = auto: 2 without position priors, 0 with them (see config.py)."""
     if rc.bend_retries is not None:
@@ -1213,7 +1219,7 @@ class Register(Stage):
                     f"models: {cover['pieces'][:5]}. The result covers part of the section. Try register.matcher "
                     "exhaustive (unordered photos), more overlap or splitting into sections, then --rerun register")
         r = colmap(CMD_UNDISTORT, "--image_path", p.frames, "--input_path", best,
-                   "--output_path", data, "--output_type", "COLMAP")
+                   "--output_path", data, "--output_type", "COLMAP", *undistort_args(rc))
         dsp = data / "sparse"
         if not r.ok or not any((dsp / f"images.{e}").exists() for e in ("bin", "txt")):
             old = move_aside(data)
@@ -1259,7 +1265,8 @@ class Register(Stage):
         try:
             rec = im.import_model(spec, ctx.project.root, ctx.section.name, p.data, colmap_exe(ctx), ctx.log,
                                   ctx.project.logs / f"{ctx.section.name}_register_colmap.log",
-                                  hardlink=bool(getattr(ctx.project.cfg.register, "import_hardlink", False)))
+                                  hardlink=bool(getattr(ctx.project.cfg.register, "import_hardlink", False)),
+                                  undistort=undistort_args(ctx.project.cfg.register))
         except (im.ImportError_, OSError, ValueError) as e:
             return StageResult(False, f"old registration import failed: {e}")
         plan = bool(rec.get("plan_coords")) and ctx.project.has_space
@@ -1641,7 +1648,7 @@ class Register(Stage):
             dbg = col / DB_GLOBAL
             if dbg.exists():
                 move_aside(dbg)
-            shutil.copy2(dbv, dbg)
+            database.copy_for_mapping(dbv, dbg)
             r = colmap(CMD_VGC, "--database_path", dbg)
             if r.ok:
                 r = colmap(CMD_GLOBAL, "--database_path", dbg, "--image_path", p.frames, "--output_path", sparse,
@@ -1955,7 +1962,7 @@ class Register(Stage):
             ctx.log("  offsets (before): " + ", ".join(f"{b['a']} <-> {b['b']} {b['off_median_m'] * 100:.0f} cm·"
                                                        f"{b['median_px']} px" for b in bl0[:5]))
         dbr = col / DB_REFINE
-        shutil.copy2(p.db, dbr)
+        database.copy_for_mapping(p.db, dbr)
         revisit.delete_pairs(dbr, drop)
         work = col / REFINE_DIR
         work.mkdir(parents=True)
@@ -2188,7 +2195,7 @@ class Register(Stage):
             return out
         dbm = self._model_db(p, info)
         dbr = col / DB_RECOVER
-        shutil.copy2(dbm, dbr)
+        database.copy_for_mapping(dbm, dbr)
         good_C = {n: c for n, (_, c) in good.items()}
         pst = rcv.restrict_db(dbr, p.db, order, good_C, preds, rc.recover_window, rc.recover_near_m)
         out["pairs"] = {**pst, "model_db": dbm.name}
@@ -2541,7 +2548,7 @@ class Register(Stage):
         dbx = col / DB_EXTERNAL
         if dbx.exists():
             move_aside(dbx)
-        shutil.copy2(db, dbx)
+        database.copy_for_mapping(db, dbx)
         fin, n_pri = rc.external_finish, 0
         if fin == "prior_mapper":
             if priors:
@@ -2642,7 +2649,7 @@ class Register(Stage):
                 f"route flags (stops·sharp turns) {gst['route_flagged']}")
         if dbx.exists():
             move_aside(dbx)
-        shutil.copy2(db, dbx)
+        database.copy_for_mapping(db, dbx)
         if rc.anchored_finish == "prior_mapper" and n_pri:
             # graph·triangulation already put cameras near the route, priors only need to stop drift. With the original
             # sigma (0.5 m) straight corridors tilt all cameras 2~3° around the
@@ -2897,7 +2904,7 @@ class Register(Stage):
             st["_accepted"] = []
             return st
         dbf = work / f"db_{tag}.db"
-        shutil.copy2(dbx, dbf)
+        database.copy_for_mapping(dbx, dbf)
         cur = src
         accepted: list[str] = []
         how: dict[str, str] = {}
@@ -3115,7 +3122,7 @@ class Register(Stage):
                 ri["loose_poses"] = len(ref_loose.poses)
             except Exception as e:  # noqa: BLE001
                 ctx.log(f"warning: loose reference poses failed: {e} -> pairs without reference are deleted")
-        shutil.copy2(db, dbv)
+        database.copy_for_mapping(db, dbv)
         try:
             st = pair_verify.verify_pairs(dbv, ref, seq_keep=rc.verify_seq_keep, rot_tol_deg=rc.verify_rot_tol_deg,
                                           dir_tol_deg=rc.verify_dir_tol_deg,
@@ -3169,7 +3176,7 @@ class Register(Stage):
             # GLOMAP needs focal length estimation (video frames have no EXIF) -> view_graph_calibrator.
             # It modifies the DB directly, so use a copy (falling back to incremental uses the original DB as-is)
             dbg = db.with_name("db_global.db")
-            shutil.copy2(db, dbg)
+            database.copy_for_mapping(db, dbg)
             r = colmap(CMD_VGC, "--database_path", dbg)
             if r.ok:
                 r = colmap(CMD_GLOBAL, "--database_path", dbg, "--image_path", p.frames, "--output_path", sparse,

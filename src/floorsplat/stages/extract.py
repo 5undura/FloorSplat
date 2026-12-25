@@ -43,6 +43,7 @@ class PickArgs:
     abs_floor_pct: float = 0.0   # drop below this percentile of whole-video sharpness (0 = off; reads the video twice)
     sharp_res: int = 960         # long side for sharpness measurement (0 = original)
     jpeg_quality: int = 95
+    max_size: int | None = None  # longest side of the saved frames, px (None = video size)
     max_frames: int = 0          # frame limit (0 = no limit = single pass like pick_best)
     thin_time_weight: float = 0.5  # share of time in the thinning coordinate (rest is motion). 1 = evenly by time only
     thin_gap_s: float = 0.0      # allowed gap after thinning (s). 0 = auto max(1.5, 2.5 x duration/max_frames)
@@ -343,6 +344,10 @@ def _writer(out_dir: Path, a: PickArgs):
 
     def save(frame, i):
         state["n"] += 1
+        h, w = frame.shape[:2]
+        if a.max_size and max(h, w) > a.max_size:
+            k = a.max_size / max(h, w)
+            frame = cv2.resize(frame, (round(w * k), round(h * k)), interpolation=cv2.INTER_AREA)
         ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, a.jpeg_quality])
         if not ok:
             raise RuntimeError(f"JPEG encoding failed (frame {i})")
@@ -799,7 +804,8 @@ class Extract(Stage):
         if hdr:
             ctx.log(hdr)
         e = ctx.project.cfg.extract
-        args = PickArgs(min_diff=e.min_diff, sharp_ratio=e.sharp_ratio, max_frames=e.max_frames)
+        args = PickArgs(min_diff=e.min_diff, sharp_ratio=e.sharp_ratio, max_frames=e.max_frames,
+                        max_size=e.max_size)
         try:
             done = pick_frames(video, frames, args, ctx.log)
         except Exception as ex:  # noqa: BLE001

@@ -17,6 +17,7 @@ WritePosePrior + built a real DB with pycolmap 4.2.1 to check table layout and b
 from __future__ import annotations
 
 import math
+import shutil
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -38,6 +39,37 @@ CREATE_POSE_PRIORS = (
     "    coordinate_system          INTEGER               NOT NULL);"
     "CREATE UNIQUE INDEX IF NOT EXISTS pose_prior_data_assignment ON "
     "   pose_priors(corr_data_id, corr_sensor_id, corr_sensor_type);")
+
+
+def copy_for_mapping(src: Path, dst: Path) -> None:
+    """Copy of a COLMAP database without feature descriptors. Mapping, triangulation and bundle adjustment read
+    keypoints and verified pairs only; descriptors are needed for matching, which always runs on db.db. They are most of
+    the file (128 of 152 bytes per feature, experiments/disk). Falls back to a full copy."""
+    src, dst = Path(src), Path(dst)
+    dst.unlink(missing_ok=True)
+    try:
+        with closing(sqlite3.connect(str(dst))) as c:
+            c.execute("ATTACH DATABASE ? AS s", (str(src),))
+            c.execute("PRAGMA journal_mode = OFF")
+            c.execute(f"PRAGMA main.user_version = {int(c.execute('PRAGMA s.user_version').fetchone()[0])}")
+            c.execute(f"PRAGMA main.application_id = {int(c.execute('PRAGMA s.application_id').fetchone()[0])}")
+            c.execute("BEGIN")
+            made = c.execute("SELECT type, name, sql FROM s.sqlite_master WHERE sql IS NOT NULL").fetchall()
+            tables = [(n, q) for t, n, q in made if t == "table" and not n.startswith("sqlite_")]
+            for n, q in tables:
+                c.execute(q)
+                if n != "descriptors":
+                    c.execute(f'INSERT INTO main."{n}" SELECT * FROM s."{n}"')
+            if any(n == "sqlite_sequence" for _, n, _ in made):
+                c.execute("DELETE FROM main.sqlite_sequence")
+                c.execute("INSERT INTO main.sqlite_sequence SELECT * FROM s.sqlite_sequence")
+            for t, _, q in made:
+                if t != "table":
+                    c.execute(q)
+            c.commit()
+    except sqlite3.Error:
+        dst.unlink(missing_ok=True)
+        shutil.copy2(src, dst)
 
 
 def read_images(db: Path) -> dict[str, tuple[int, int]]:

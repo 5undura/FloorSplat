@@ -74,6 +74,9 @@ class ExtractCfg:
     # all. Whenever 2+ groups are kept (also a zoom lens with no dominant focal length), register gives each group its
     # own COLMAP camera (colmap/database.split_cameras, P14-4)
     mixed_cameras: str = "largest"
+    # longest side of the frames saved from a video, px (null = video size). Saves disk before registration; the video
+    # itself is not changed. Registration was as good at 2048 px as at 3114 (experiments/disk); not tried in training
+    max_size: int | None = None
 
 
 @dataclass
@@ -97,6 +100,12 @@ class RegisterCfg:
     # ["--Mapper.ba_global_frames_ratio", 1.3] to run fewer global BAs. Empty = COLMAP defaults, except that bundle
     # adjustment stops at 1e-7 (register.MAPPER_STOP, experiments/mapper_speed; an option given here replaces it)
     mapper_args: list[str] = field(default_factory=list)
+    # Undistorted training images (data/images). JPEG quality 1-100, -1 = COLMAP's own default (twice as large; the
+    # frames they are made from are saved at 95 already, experiments/disk)
+    image_quality: int = 95
+    # longest side of these images, px (null = frame size). Trainers shrink them to train.width / joint.width anyway;
+    # link reads them at 2,000 px at most. Not tried in training yet
+    image_max_size: int | None = None
     seq_overlap: int = 20             # sequential: match with this many frames before/after
     loop_detection: bool = True       # sequential: link when passing the same place again (needs a vocabulary tree)
     # vocabulary tree file (if missing COLMAP downloads it; offline -> retry without loop detection)
@@ -1141,6 +1150,12 @@ def parse(data: dict) -> ProjectConfig:
         raise ConfigError(f"extract.max_photos = {mp!r}: 0 (all) or an integer >= 50")
     if cfg.extract.mixed_cameras not in ("largest", "all"):
         raise ConfigError(f"extract.mixed_cameras = {cfg.extract.mixed_cameras!r}: largest | all")
+    for key, v in (("extract.max_size", cfg.extract.max_size), ("register.image_max_size", cfg.register.image_max_size)):
+        if v is not None and (isinstance(v, bool) or not isinstance(v, int) or v < 640):
+            raise ConfigError(f"{key} = {v!r}: null or an integer >= 640 (px)")
+    iq = cfg.register.image_quality
+    if isinstance(iq, bool) or not isinstance(iq, int) or not (iq == -1 or 1 <= iq <= 100):
+        raise ConfigError(f"register.image_quality = {iq!r}: 1-100, or -1 (COLMAP's default)")
     mf = cfg.extract.max_frames
     if isinstance(mf, bool) or not isinstance(mf, int) or mf < 0 or 0 < mf < 50:
         raise ConfigError(f"extract.max_frames = {mf!r}: 0 (no limit) or an integer >= 50")

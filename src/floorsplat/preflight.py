@@ -8,6 +8,7 @@ per section it is scaled by (n / 1,000)^2 (12-16 PC check: 236 / 300 images took
 """
 from __future__ import annotations
 
+import json
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -16,8 +17,9 @@ GB = 1024 ** 3
 # per stage: hours and GB, per 1,000 images of the section (section stages) or of the whole project (link/joint)
 RATES = {
     "extract": (0.1, 3.0),           # 4K frames (~2.5 MB each); 1080p frames are ~10x smaller
-    "register": (3.5, 2.0),          # COLMAP two-pass; register.mode external (LingBot) ~1 h
-    "register_external": (1.0, 2.0),
+    # GB: data/images as large as the frames (3.0) + database 2.0 + models 0.5 (experiments/disk). Was 2.0 in all
+    "register": (3.5, 5.5),          # COLMAP two-pass; register.mode external (LingBot) ~1 h
+    "register_external": (1.0, 5.5),
     "walls": (0.05, 0.2),
     "train": (0.25, 1.2),
     "fill": (0.05, 1.0),
@@ -33,8 +35,8 @@ PIX_MAX = 8.0                         # time scale cap for very large frames (48
 GPU_STAGES = {"train", "finetune", "joint"}
 # share of a stage's disk that is images. The rest does not shrink with smaller frames: splat PLYs (~150 B per splat) and
 # COLMAP's features (152 B each; it reduces large images first, so a 1080p frame has about as many as a 4K one: 11,000 and
-# 13,000 on test images). Half of register is a rough split. Before, 1080p was estimated at a quarter of everything
-PIXEL_SHARE = {"extract": 1.0, "register": 0.5, "register_external": 0.5}
+# 13,000 on test images). Before, 1080p was estimated at a quarter of everything
+PIXEL_SHARE = {"extract": 1.0, "register": 0.55, "register_external": 0.55}
 
 
 def gpu_factor(vram_gb: float | None) -> float:
@@ -113,6 +115,11 @@ def section_images(sec, paths, max_frames: int, root: Path = Path("."), max_phot
         n = sum(1 for f in paths.frames.iterdir() if f.suffix.lower() in (".jpg", ".jpeg", ".png"))
     except OSError:
         n = 0
+    if not n:                            # frames removed by `floorsplat clean`
+        try:
+            n = int(json.loads(paths.frames_done.read_text(encoding="utf-8")).get("count") or 0)
+        except (OSError, ValueError, TypeError, AttributeError):
+            n = 0
     if n:
         return n
     imp = getattr(sec, "import_model", None)
@@ -152,6 +159,11 @@ def estimate(project, todo: list[tuple[str, str]]) -> Estimate:
                                          int(getattr(cfg.extract, "max_photos", 0) or 0)) for s, sp in project.sections()}
     total = sum(imgs.values())
     mp = {s.name: frame_megapixels(s, sp, project.root) for s, sp in project.sections()}
+    ms = getattr(cfg.extract, "max_size", None)
+    if ms:                                # videos only; taken as 16:9
+        for s, _ in project.sections():
+            if mp[s.name] and not getattr(s, "images", None):
+                mp[s.name] = min(mp[s.name], ms * ms * 9 / 16 / 1e6)
     pix = {k: min(PIX_MAX, max(0.05, (v or REF_MP) / REF_MP)) for k, v in mp.items()}
     from . import gpu
     vram = gpu.detect_vram_gb()

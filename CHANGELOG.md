@@ -6,6 +6,18 @@ listed under "Upgrading" in that release.
 
 ## [Unreleased]
 
+### Added: less disk
+- Undistorted training images (`data/images`) are saved at JPEG quality 95 like the frames (`register.image_quality`; -1 =
+  COLMAP's default, as before): less than half the size (1.20 instead of 2.63 MB per image), 0.75 dB further from a lossless copy
+  at 1920 px (48.5 instead of 49.3 dB). Link was as accurate against a reference. Not yet trained on a GPU. Only new registrations.
+- Copies of the COLMAP database that only the mapper reads leave the feature descriptors out: 192 instead of 656 MB for
+  2,140 images, with identical models.
+- `floorsplat clean <project>` lists files no later stage reads, with sizes. `--remove work`, `old` or `inputs` deletes them;
+  nothing goes without it.
+- New settings, both off: `extract.max_size` and `register.image_max_size` store smaller images. Registration of 60 photos
+  was as good at 2048 px as at 3114 (experiments/disk).
+- The disk estimate for register was too low: 5.5 instead of 2.0 GB per 1,000 4K images.
+
 ### Added: SPZ export
 - `floorsplat export-spz <project>` writes the final building PLY as a compressed `building.spz` (format version 3,
   no new dependency). It is rotated from z-up to SPZ's y-up, spherical harmonics included. The PLY is not changed.

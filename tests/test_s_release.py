@@ -75,7 +75,7 @@ def test_estimate_counts_section_and_project_stages(tmp_path, monkeypatch):
     e = preflight.estimate(pr, [("s0", "register"), ("s1", "register"), ("*", "link"), ("*", "joint")])
     h = 3.5 * (1.0 + 0.5 * 0.5) + 1.1 * 1.5 + 0.07 * 1.5      # register below 1,000 images: x (n / 1,000)
     assert abs(e.hours - h) < 1e-6
-    assert abs(e.gb - (2.0 * 1.5 + 4.5 * 1.5 + 1.2 * 1.5)) < 1e-6
+    assert abs(e.gb - (5.5 * 1.5 + 4.5 * 1.5 + 1.2 * 1.5)) < 1e-6
     assert e.free_gb is not None and any(ln.strip().startswith("link") for ln in e.lines)
     ext = preflight.estimate(_proj(tmp_path / "b", [1000], mode="external"), [("s0", "register")])
     assert abs(ext.hours - 1.0) < 1e-6
@@ -94,7 +94,7 @@ def test_estimate_scales_with_frame_size_and_gpu(tmp_path, monkeypatch):
         else:
             (tmp_path / "s0" / "frames" / f"f_{k:05d}.jpg").write_bytes(b"x")
     e = preflight.estimate(pr, [("s0", "register"), ("s0", "train")])
-    assert abs(e.gb - (1.0 + 1.0 * 0.25 + 1.2)) < 1e-6      # images 1/4 of 4K; the feature database and PLYs stay
+    assert abs(e.gb - (5.5 * 0.45 + 5.5 * 0.55 * 0.25 + 1.2)) < 1e-6      # images 1/4 of 4K; the feature database and PLYs stay
     assert abs(e.hours - (3.5 + 0.25 * 2.5)) < 1e-6                  # training x2.5 on an 8 GB card
     assert "8.0 GB GPU" in e.note or "8 GB GPU" in e.note
 

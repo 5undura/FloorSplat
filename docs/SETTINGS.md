@@ -58,6 +58,7 @@ Default `auto`. Values: 12gb / 16gb / 24gb / 32gb / 4gb / 6gb / 8gb / auto. auto
 | `max_frames` | `1100` |  | Max frame count (0 = no limit). Above it, thin evenly by time and motion (rotation) (stages/extract.thin_candidates). 1100: the old 4th-scan corridor 1 registration worked well with 1,100 frames (1,084 registered), matching 25 min. 2,878 frames stalled matching for 10+ hours on the 3060 Ti, and the 1,380-frame room took ~9 h per registration (experiments/e2e_v4/SPEED.md). Registration time grows superlinearly with frame count |
 | `max_photos` | `0` |  | photo folders (sections[].images): limit on photos kept (0 = all). Separate from max_frames: a photo set is already a selection, and 3,000 photos silently cut to 1,100 surprised (P14-5) |
 | `mixed_cameras` | `largest` |  | photo folder mixing cameras/lenses (EXIF model + focal length): "largest" keeps the largest group, "all" keeps them all. Whenever 2+ groups are kept (also a zoom lens with no dominant focal length), register gives each group its own COLMAP camera (colmap/database.split_cameras, P14-4) |
+| `max_size` | `null` |  | longest side of the frames saved from a video, px (null = video size). Saves disk before registration; the video itself is not changed. Registration was as good at 2048 px as at 3114 (experiments/disk); not tried in training |
 
 ## `register`
 
@@ -72,6 +73,8 @@ Default `auto`. Values: 12gb / 16gb / 24gb / 32gb / 4gb / 6gb / 8gb / auto. auto
 | `extract_args` | `[]` |  | Extra COLMAP options appended as-is for features·matching (e.g. testing learned features ALIKED·LightGlue; only names confirmed with -h on the PC). extract_args -> feature_extractor, match_args -> all *_matcher and matches_importer. Changing them redoes features from scratch (db.db is moved aside) |
 | `match_args` | `[]` |  | see `extract_args` |
 | `mapper_args` | `[]` |  | Extra options for the pass-2 incremental mapper (mapper / pose_prior_mapper only, not global_mapper), e.g. ["--Mapper.ba_global_frames_ratio", 1.3] to run fewer global BAs. Empty = COLMAP defaults, except that bundle adjustment stops at 1e-7 (register.MAPPER_STOP, experiments/mapper_speed; an option given here replaces it) |
+| `image_quality` | `95` |  | Undistorted training images (data/images). JPEG quality 1-100, -1 = COLMAP's own default (twice as large; the frames they are made from are saved at 95 already, experiments/disk) |
+| `image_max_size` | `null` |  | longest side of these images, px (null = frame size). Trainers shrink them to train.width / joint.width anyway; link reads them at 2,000 px at most. Not tried in training yet |
 | `seq_overlap` | `20` |  | sequential: match with this many frames before/after |
 | `loop_detection` | `true` |  | sequential: link when passing the same place again (needs a vocabulary tree) |
 | `vocab_tree` | `null` |  | vocabulary tree file (if missing COLMAP downloads it; offline -> retry without loop detection) |

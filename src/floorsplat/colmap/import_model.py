@@ -67,7 +67,7 @@ def _link(src: Path, dst: Path, hardlink: bool = False) -> str:
 
 
 def import_model(spec: str, project_root: Path, section: str, data_dir: Path, exe: str | None = None,
-                 log=lambda m: None, tool_log: Path | None = None, hardlink: bool = False) -> dict:
+                 log=lambda m: None, tool_log: Path | None = None, hardlink: bool = False, undistort=()) -> dict:
     """Create data_dir (section data/). ImportError_ if it already exists (register moves aside interrupted ones
     first)."""
     t0 = time.time()
@@ -92,7 +92,7 @@ def import_model(spec: str, project_root: Path, section: str, data_dir: Path, ex
         m, _ = cmodel.remove_images(m, missing)
         log(f"warning: dropped {len(missing)} images with no file from the model (e.g. {sorted(missing)[0]})")
     try:
-        _build(m, mdir, idir, data_dir, kinds, missing, exe, log, tool_log, hardlink, rec)
+        _build(m, mdir, idir, data_dir, kinds, missing, exe, log, tool_log, hardlink, rec, undistort)
     except BaseException:
         # a half-built data/ (failed copy, Ctrl+C) must not look finished: move it aside, never delete
         if data_dir.exists():
@@ -106,7 +106,7 @@ def import_model(spec: str, project_root: Path, section: str, data_dir: Path, ex
 
 
 def _build(m, mdir: Path, idir: Path, data_dir: Path, kinds: list, missing: set, exe, log, tool_log, hardlink: bool,
-           rec: dict) -> None:
+           rec: dict, undistort=()) -> None:
     if set(kinds) <= UNDISTORTED:
         # images first, sparse/0 last (via a tmp folder): data/sparse/0 is register's done marker
         cnt = {"linked": 0, "copied": 0}
@@ -137,7 +137,7 @@ def _build(m, mdir: Path, idir: Path, data_dir: Path, kinds: list, missing: set,
                 runner.move_aside(src_model, "prev")
             cmodel.write_model(m, src_model)
         r = runner.run([exe, "image_undistorter", "--image_path", idir, "--input_path", src_model,
-                        "--output_path", data_dir, "--output_type", "COLMAP"], log_file=tool_log)
+                        "--output_path", data_dir, "--output_type", "COLMAP", *undistort], log_file=tool_log)
         dsp = data_dir / "sparse"
         if not r.ok or not any((dsp / f"images.{e}").exists() for e in ("bin", "txt")):
             old = runner.move_aside(data_dir)

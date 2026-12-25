@@ -978,6 +978,39 @@ def cmd_export_web(a) -> int:
     return 0
 
 
+def cmd_clean(a) -> int:
+    from . import diskclean
+    from .stages.base import lock_holder
+    p = Project(a.folder)
+    items = diskclean.find(p, {(s, st) for s, st, state in status(p) if state == "done"})
+    want = a.remove or []
+    if not items:
+        print("nothing to remove")
+        return 0
+    gb = lambda its: f"{diskclean.freed(its) / 1e9:.2f} GB"  # noqa: E731
+    for kind in diskclean.KINDS:
+        its = [i for i in items if i.kind == kind]
+        if its:
+            print(f"{kind}: {gb(its)}" + ("  (will be removed)" if kind in want else ""))
+            for i in its:
+                print(f"  {gb([i]):>9}  {i.path.relative_to(p.root)}  ({i.why})")
+    if not want:
+        print(f"nothing removed. To remove: floorsplat clean {shell_path(a.folder)} --remove "
+              + " ".join(k for k in diskclean.KINDS if any(i.kind == k for i in items)))
+        return 0
+    who = lock_holder(p)
+    if who:
+        print(f"error: this project is running ({who}); nothing removed", file=sys.stderr)
+        return 1
+    chosen = [i for i in items if i.kind in want]
+    size = gb(chosen)
+    bad = diskclean.remove(chosen)
+    for b in bad:
+        print(f"could not remove {b}", file=sys.stderr)
+    print(f"removed {'part of ' if bad else ''}{size}")
+    return 1 if bad else 0
+
+
 def cmd_gui(a) -> int:
     try:
         from .gui.server import serve      # fastapi is an optional gui install ([gui])
@@ -1112,6 +1145,12 @@ def _main(argv=None) -> int:
                    "searched by init)")
     s.add_argument("--only", choices=["colmap", "brush"], help="just this tool")
     s.set_defaults(f=cmd_get_tools)
+    s = sub.add_parser("clean", help="list files no later stage reads and their size; remove them only with --remove")
+    s.add_argument("folder", help=pf)
+    s.add_argument("--remove", nargs="+", choices=["work", "old", "inputs"], metavar="KIND",
+                   help="work: COLMAP work of finished link / merge. old: _prev_ and _failed_ results. inputs: frames and "
+                        "COLMAP databases of registered sections (made again by --rerun extract)")
+    s.set_defaults(f=cmd_clean)
     s = sub.add_parser("export-spz", help="write the final PLY as a compressed .spz for web and engine viewers")
     s.add_argument("folder", help=pf)
     s.add_argument("--out", metavar="FILE", help="output file (default: building.spz next to the final building.ply)")

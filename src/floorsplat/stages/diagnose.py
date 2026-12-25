@@ -618,7 +618,12 @@ class Diagnose(Stage):
         if not p.data_model.exists():
             return StageResult(False, "no data/sparse/0 (run register first)")
         m = cmodel.read_model(p.data_model)
-        total = len(list(p.frames.glob("f_*.jpg"))) if p.frames.exists() else len(m.images)
+        total = len(list(p.frames.glob("f_*.jpg"))) if p.frames.exists() else 0
+        if not total:                      # imported model, or frames removed by `floorsplat clean`
+            try:
+                total = int(schemas.read_json(p.frames_done)["count"])
+            except (OSError, ValueError, TypeError, KeyError):
+                total = len(m.images)
         in_plan = model_in_plan_coords(ctx)
         plan = schemas.load_plan(ctx.project.plan_json) if (in_plan and ctx.project.has_space) else None
         priors = schemas.read_json(p.priors) if (in_plan and p.priors.exists()) else None

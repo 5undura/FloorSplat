@@ -402,6 +402,11 @@ merge 다음에 세 단계가 더 돈다 (구간 2개 이상).
 - 보기: [SuperSplat](https://superspl.at/editor) 에 PLY 끌어다 놓기 (브라우저, 무료). VR 은 Unity 등 3DGS 를 읽는 엔진에서
 - 용량 줄이기: `floorsplat export-spz <프로젝트>` 가 최종 PLY 옆에 `building.spz` 를 만듦. 손실 압축(위치 0.25 mm, 색 8 bit 이하)이고 SPZ 규칙대로 y 가 위. PLY 는 그대로 둠. 2026년 4월 이전 spz 라이브러리로 만든 뷰어는 스플랫 1,000만 개가 넘으면 열지 못함. `--keep 50` 을 붙이면 비슷한 스플랫을 먼저 합쳐 절반만 남김 (`building_50.spz`, 파일도 약 절반. export-web 처럼 [SplatTransform](https://github.com/playcanvas/splat-transform) 필요)
 - 로봇용 바닥 지도: `floorsplat export-nav <프로젝트>` 가 `nav\nav_map.pgm` + `nav_map.yaml` (ROS 2 Nav2 map_server 용)과 `nav_map_preview.png` 를 만듦. 흰색 = 지나갈 수 있음, 검정 = 0.15 m 부터 `--robot-height` (기본 1.2 m) 사이의 장애물, 회색 = 모름. 바닥이 보였고 걸어간 곳과 이어져야 흰색. 좌표는 building.ply 와 같음. 평평한 한 층만 됨 (계단·경사로 안 됨). 유리와 얇은 다리는 놓칠 수 있으니 로봇의 장애물 센서는 켜 둘 것. "camera path runs through obstacles" 경고는 대개 구간 위치가 틀렸다는 뜻
+- 디스크 비우기: `floorsplat clean <프로젝트>` 는 뒤 단계가 더 읽지 않는 파일과 용량만 보여 주고 지우지 않음. 지울 것은 직접 고름:
+  `--remove work` = 끝난 link·합치기 정렬의 COLMAP 작업 파일 (결과는 남음). `--remove old` = `_prev_<시각>`·`_failed_<시각>` 옛 결과.
+  `--remove inputs` = 정합이 끝난 구간의 프레임과 COLMAP DB. 그 구간을 다시 정합하려면 `--rerun extract` 부터 (영상을 다시 읽으므로 원본 영상은 보관).
+  영상, 사진 폴더, 결과는 목록에 나오지 않음.
+- 디스크가 작으면 처음 돌리기 전에 `extract: {max_size: 2560}`: 4K 영상의 프레임을 줄여서 저장. 정합은 시험에서 그대로였음 (2048 px). 학습 결과에 주는 영향은 아직 안 잼.
 - 웹 페이지: `floorsplat export-web <프로젝트>` 가 `web\` 폴더를 만듦. 건물을 3단계 화질로 나눠 가까운 곳부터 불러오는 뷰어이고, 걷기 모드에서 벽에 막힘. 폴더째 아무 정적 웹 호스팅에 올리면 됨. [SplatTransform](https://github.com/playcanvas/splat-transform) (`npm install -g @playcanvas/splat-transform`, Node.js 22 이상)이 필요하고 색 데이터 압축에 GPU 를 씀. GPU 가 없으면 `--no-sh`
 
 ## 문제 해결

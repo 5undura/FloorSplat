@@ -301,6 +301,14 @@ def _take_lock(lock: Path) -> None:
     raise AlreadyRunning(f"could not take {lock}")
 
 
+def _frames_cleaned(paths) -> bool:
+    try:
+        n = int(schemas.read_json(paths.frames_done).get("count") or 0)
+    except (OSError, ValueError, TypeError, AttributeError):
+        return False
+    return n > 0 and next(iter(paths.frames.glob("f_*.jpg")), None) is None
+
+
 def run_all(project: Project, only_section: str | None = None, until: str | None = None,
             echo: Callable[[str], None] | None = print, rerun: str | None = None,
             cancel: threading.Event | None = None) -> bool:
@@ -318,6 +326,11 @@ def run_all(project: Project, only_section: str | None = None, until: str | None
             raise ValueError(f"unknown stage {nm} (available: {names})")
     if until:
         stages = stages[: names.index(until) + 1]
+    if rerun in ("prior", "poses", "register"):            # say so before finished results are moved aside
+        gone = [s.name for s, p in project.sections() if only_section in (None, s.name) and _frames_cleaned(p)]
+        if gone:
+            raise ValueError(f"{', '.join(gone)}: the frames were removed (floorsplat clean), {rerun} needs them. "
+                             "Use --rerun extract")
     first_rerun = names.index(rerun) if rerun else len(names)
     ok_all = True
     last_log: list[Callable[[str], None]] = [file_logger(project.logs / "run.log", echo)]

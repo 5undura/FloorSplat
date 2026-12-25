@@ -124,7 +124,7 @@ so far been shown only when starting from a rough existing layout.
   the CPU even on the validated CUDA build
 - [COLMAP](https://github.com/colmap/colmap) **4.2.1** (BSD) — the verified version
 - [Brush](https://github.com/ArthurBrussee/brush) **0.3.0** (Apache 2.0) — the default trainer
-- Disk, per 1,000 4K images: about 9 GB for the per-section stages plus about 6 GB for link and joint (about 14 GB
+- Disk, per 1,000 4K images: about 12 GB for the per-section stages plus about 6 GB for link and joint (about 18 GB
   in all; 1080p saves only on the images, not on features and splat files). `floorsplat run` prints its estimate and checks free space first
 - Time, one room from a photo folder (RTX 5090, 199 photos in shuffled order, all defaults): about 12 min end to end
   (registration 4.5 min, training 6.5 min, the rest ~1 min).
