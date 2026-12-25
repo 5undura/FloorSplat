@@ -863,7 +863,8 @@ def images_first(names: list[str], secmap: dict, layout: dict, plan, pr, notes: 
     given = {n: g for n in loose if (g := _walls_frame(secmap[n][1], srcs[n])) is not None}
     got = auto_place.place(loose, srcs, pr.cfg.tools.colmap, pr.merged, opts, pr.cfg.register.route_free_camera_height,
                            *seam_args(pr.cfg), log, given=given, placed=refs or None,
-                           layout=bool(mc.auto_place_layout), dense=int(mc.auto_place_dense))
+                           layout=bool(mc.auto_place_layout), dense=int(mc.auto_place_dense),
+                           tape=bool(pr.cfg.scale.known_length))
     pieces = beside_pieces(got)                     # joined to each other, not to the first group: each is placed on its own
     apart = {n for g in pieces for n in g}
     joined = [n for n, r in got.items() if r["source"] in ("auto_images", "auto_layout") and n not in apart]
@@ -2450,7 +2451,8 @@ class Merge(Stage):
                                       given=given,
                                       extents={n: _xyz_sample(plys[n]) for n in [*lost, *refs]},
                                       placed=refs or None, anchor=names[0] if refs else None,
-                                      layout=bool(mc0.auto_place_layout), dense=int(mc0.auto_place_dense))
+                                      layout=bool(mc0.auto_place_layout), dense=int(mc0.auto_place_dense),
+                                      tape=bool(pr.cfg.scale.known_length))
             for n, rec in placed.items():
                 layout[n] = rec
                 if rec.get("warning"):

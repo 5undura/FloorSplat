@@ -48,6 +48,8 @@ LAYOUT_MAX_CHANGE = 1.5  # m: the images must agree with the candidate they star
 LAYOUT_MIN_IMAGES = 4    # images enough when they land on the candidate itself (paper_e1 12-23: room3 at 0.08 m had 5 of 6)
 DENSE_MIN_IMAGES = 20    # dense search, image by image alignment: images that must agree (more images = more chance fits)
 RIVAL = 0.5              # another position confirmed by this share of the best one's images = ambiguous
+MIN_SHARE = 0.6          # of the matches must agree when no start placement can be checked: wrong places had up to 0.59,
+                         # right ones at least 0.64 (experiments/false_joins)
 MIN_SPREAD_ENDS = 0.25   # m: the overlap between two videos is often only a few metres of walking
 
 
@@ -147,7 +149,8 @@ def by_dense(n: str, M0: np.ndarray, src, refs: list, exe: str | None, root: Pat
     Why: paper_e1 (12-23): room3 matched corridor1 on 356 of 538 images in link (up to 150 x 250 images), where the
     60 sampled here found nothing."""
     dense = seam_register.Opts(**{**opts.__dict__, "select": "even", "max_images": images,
-                                  "min_images": max(opts.min_images, DENSE_MIN_IMAGES), "min_spread": MIN_SPREAD_ENDS})
+                                  "min_images": max(opts.min_images, DENSE_MIN_IMAGES), "min_spread": MIN_SPREAD_ENDS,
+                                  "min_share": MIN_SHARE})
     good, tried = [], []
     for ref, Mr, sr in refs:
         S, a = seam_register.align_pair(exe, sr, src, Mr, M0, root / WORK / f"{n}__{ref}_dense", dense, log,
@@ -236,7 +239,8 @@ def by_layout(n: str, M0: np.ndarray, src, refs: list, exe: str | None, root: Pa
 def place(names: list[str], sources: dict, exe: str | None, root: Path, opts: seam_register.Opts,
           cam_height: float = 1.4, extract_args=(), match_args=(), log=lambda m: None,
           given: dict | None = None, extents: dict | None = None, placed: dict | None = None,
-          anchor: str | None = None, layout: bool = True, dense: int = 0) -> dict[str, dict]:
+          anchor: str | None = None, layout: bool = True, dense: int = 0,
+          tape: bool = False) -> dict[str, dict]:
     """{name: {"matrix": 4x4, "source": "auto_images"|"auto_layout"|"auto_frame"|"auto_beside", ...}} for sections with a model.
     sources: {name: seam_register.Source | None}. given: {name: (4x4 frame, m_per_unit)} from walls.detect planes.json
     (same model) used instead of measuring the floor again. extents: {name: (N, 3) splat centres in model coords} so
@@ -246,10 +250,12 @@ def place(names: list[str], sources: dict, exe: str | None, root: Path, opts: se
     (auto_frame, it defines the building frame the hand placements were made in); the others attach or go beside.
     Sections joined to each other but to nothing else ("piece"): the first one is auto_beside, the others name what they
     are attached to in "ref", and all have "beside_group": [names of the piece].
-    dense: images per section of the second search (0 = off)."""
+    dense: images per section of the second search (0 = off). tape: the project has tape-measured lengths."""
     placed = {k: v for k, v in (placed or {}).items() if k not in names}
     out: dict[str, dict] = {}
     frames, cams = {}, {}
+    hint = ("The lengths in scale.known_length set the true size after placing" if tape else
+            "Add a tape-measured distance under scale.known_length for true size")
     for n in names:
         src = sources.get(n)
         if src is None:
@@ -264,14 +270,12 @@ def place(names: list[str], sources: dict, exe: str | None, root: Path, opts: se
         cams[n] = seam_register.cam_table(m)[2]
         log(f"{n}: level frame, scale from {frames[n][1]['scale_from']} (x{frames[n][1]['scale']})")
         if str(frames[n][1]["scale_from"]).startswith(("camera step", "none")):
-            log(f"warning: {n} size is a guess ({STEP_GUESS} m between frames; photo sets are often far sparser). "
-                "Add a tape-measured distance under scale.known_length for true size")
+            log(f"warning: {n} size is a guess ({STEP_GUESS} m between frames; photo sets are often far sparser). " + hint)
         elif frames[n][1].get("size_unsure"):
-            log(f"warning: {n} size may be off ({frames[n][1]['size_unsure']}). "
-                "Add a tape-measured distance under scale.known_length for true size")
+            log(f"warning: {n} size may be off ({frames[n][1]['size_unsure']}). " + hint)
     opts = seam_register.Opts(**{**opts.__dict__, "features": root / WORK / "features"})
     shutil.rmtree(opts.features, ignore_errors=True)         # left over from a run that was cut off
-    first = seam_register.Opts(**{**opts.__dict__, "select": "even", "min_spread": MIN_SPREAD_ENDS})
+    first = seam_register.Opts(**{**opts.__dict__, "select": "even", "min_spread": MIN_SPREAD_ENDS, "min_share": MIN_SHARE})
     dense = dense if dense > opts.max_images else 0
 
     def guessed(rec):

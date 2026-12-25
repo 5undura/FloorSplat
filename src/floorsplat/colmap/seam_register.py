@@ -103,6 +103,7 @@ class Opts:
     # "even": the same with images spread evenly over both videos (a room door halfway along a corridor)
     select: str = "near"
     min_spread: float = MIN_SPREAD # min inlier camera spread (m); lower for "ends" (overlap is only a few metres)
+    min_share: float = 0.0         # least share of agreeing matches, on top of RIGID_SHARE; below it the pair is refused outright, see low_share
     features: Path | None = None   # folder to keep each section's features in between pairs ("even" only; not part of the result)
 
 
@@ -549,6 +550,8 @@ def align_pair(exe: str | None, a: Source, b: Source, MA: np.ndarray, MB: np.nda
         return _judge(S, r, opts)
     if rrec.get("look_alike"):                                  # the older way would pick one of them without noticing
         return fail(rrec["reason"])
+    if low_share(rrec, opts):
+        return fail(low_share(rrec, opts))
     # rigid alignment found too little: the older way, one image at a time
     # attach B -> re-triangulate incl. attached B -> attach more
     # (widens coverage when B images see little of what A saw; poses unchanged)
@@ -691,6 +694,15 @@ def look_alike(rec: dict) -> bool:
     return rec["votes"] >= RIGID_VOTES and rec["rival"] >= RIGID_RIVAL * rec["votes"]
 
 
+def low_share(rec: dict, opts: Opts) -> str | None:
+    """Enough matched points, but too few of all matches agree: usually a place that only looks the same. Attaching images one by one
+    joined such a pair 32 m off (experiments/false_joins). With fewer points the share says little, so that way stays open."""
+    share = rec.get("share", 1.0)
+    if rec.get("votes", 0) < RIGID_VOTES or share >= opts.min_share:
+        return None
+    return f"only {share:.0%} of the matches agree (< {opts.min_share:.0%}): places may look alike"
+
+
 def rigid_refusal(rec: dict, min_images: int = RIGID_IMAGES) -> str | None:
     """None = the rigid alignment can be used, else why not (also used by link)."""
     why = []
@@ -748,6 +760,8 @@ def _judge(S: np.ndarray, r: dict, opts: Opts) -> tuple[np.ndarray | None, dict]
         why.append(f"residual RMS {r['resid_cm']['rms']} cm > {100 * opts.max_resid:g}")
     if r["spread_m"] < opts.min_spread:
         why.append(f"camera spread {r['spread_m']} m < {opts.min_spread}")
+    if low_share(r.get("rigid") or {}, opts):                   # also results saved before this check
+        why.append(low_share(r["rigid"], opts))
     if vs and vs["shift_m"] > opts.max_change:
         why.append(f"seam off start placement by {vs['shift_m']} m > {opts.max_change}")
     if vs and vs["rot_deg"] > MAX_CHANGE_DEG:

@@ -1,0 +1,69 @@
+# How often are look-alike sections joined by mistake? (2026-12-25, CPU only)
+
+Corridors of one building look alike. A section placed from images alone (no floor plan) has nothing to check the place against, so a wrong join goes unseen.
+
+**Result: two of 50 corridor searches in SlugTrails gave a wrong join (18.8 and 32 m off). Now at least 60% of the matches must agree (`auto_place.MIN_SHARE`, was 50%).
+A pair below that with 30 or more matched points is refused outright. No right join in these tests is lost, but the gap is thin.**
+
+## Measured
+Every pair of sections within one building or video, by both searches of `placement.auto_place` (60 and 150 images each), against the reference poses.
+
+| Set | Searches | Joined | Wrong (more than 5 m off) |
+|---|---|---|---|
+| SlugTrails BE_2 and E2_2, corridors | 50 | 4 | 2 |
+| The same, sections of different buildings | 60 | 0 | 0 |
+| ADVIO, phone videos | 48 | 7 | 1, both sections folded in themselves |
+| BundleFusion apt0, a flat | 40 | 31 | 0 |
+
+- Wrong: BE_2 a with d (32 m, 57 matched points, 57% of the matches agree), BE_2 b with c (18.8 m, 37 points, 51%). Both came from the second search (150 images).
+- ADVIO 13a with 13f is 15.7 m off with 89% agreeing. Section 13a is folded, so the join can be right for one part of it. **The share cannot see this.**
+
+## The share of agreeing matches
+Places with 30 or more matched points, joined or refused, sections folded in themselves left out:
+
+| | Count | Share |
+|---|---|---|
+| Right (less than 2 m off) | 37 | 74% to 99% |
+| Wrong (more than 5 m off) | 10 | 20% to 57% |
+
+Earlier phone tests (`../corridor`) are closer to the limit: a wrong join between two different videos had 59%, a right one 64%. So 60% is what fits all recorded joins, **not a limit tested
+on separate data**, and only 5 points lie between the two sides.
+
+A section that is slightly bent loses share. The 31 joins of the flat with section B bent on purpose (`bends.py`; other joins stopped at the 50% limit already):
+
+| Bent by | Joined with 50% | Of these below 60% |
+|---|---|---|
+| 0 degrees | 31 | 0 |
+| 5 degrees | 28 | 0 |
+| 10 degrees | 22 | 3 |
+
+## Attaching images one at a time got around it
+When the vote is refused, the program used to try the images one by one. That way has no such check. The whole step for the pairs refused for their share (`fallback.py`):
+
+| | Runs | Joined |
+|---|---|---|
+| Another place fits as well (stopped here before, too) | 7 | 0 |
+| BE_2 b with c, 150 images | 1 | 0 |
+| BE_2 a with d, 60 and 150 images | 2 | **2, both 32 m off** (8 and 29 images agreed) |
+
+With 60 images the old code did the same: five images are too few for the vote, so it went on one by one. Now refused in both. With fewer than 30 matched points the share says
+little, so the one-by-one way stays open there.
+
+## Tried and not used: images that should match but do not
+If a join is right, images that stand in the same place and look the same way should match. In the clear cases it works (E2_2 b with f: 479 of 479, BE_2 a with d: 92 of 453).
+It fails twice:
+- BE_2 b with c, 18.8 m off, still matches 80 of 112 pairs (71%): the corridors look too much alike.
+- In a flat walls stand between near cameras, so right joins go down to 51% (first search; near = 1.5 m and 25 degrees in both points).
+
+The limit set beforehand for the flat's second searches (1 m, 20 degrees, 20 or more pairs, less than 40% = wrong) flags no right join, but of the two wrong ones it catches only a with d
+(88 of 301); b with c has 70 of 73. Comparing the surfaces both images see instead of their places (`surface.py`) leaves too few pairs in corridors.
+
+## Limits
+- Two wrong joins between sound sections, both in one building. Rates for other buildings can differ.
+- The share says nothing about folded sections and nothing about a copy of a room that matches completely.
+- Only placing without a start uses the limit. Link and the floor-plan search check against a start placement and keep 50%.
+- The runs of `fallback.py` were made with the limit inside the vote; the 60-image run of BE_2 a with d was repeated with the final code.
+
+## Repeat
+Env `FJ` (work folder, see `shared.py`), `COLMAP`, `FLAT_WORK`. `shared.py prep`, `shared.py pairs <list>`, `truth.py`, then `totals.py`, `candidates.py`, `sweep.py`, `surface.py`, `bends.py 0 5 10`,
+`fallback.py BE.a BE.d 60 0.6`.

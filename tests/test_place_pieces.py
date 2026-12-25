@@ -190,3 +190,14 @@ def test_features_of_a_section_are_extracted_once(tmp_path, monkeypatch):
     assert all(sorted(n[:3] for n, _ in r) == ["a__"] * 6 + ["b__"] * 6 and len({c for _, c in r}) == 2 for r in seen)
     sr.align_pair("colmap", src["a"], src["b"], np.eye(4), np.eye(4), tmp_path / "w2", sr.Opts(select="even", max_images=6))
     assert calls.count("feature_extractor") == 5 and seen[-1][0][0].startswith("a__")
+
+
+@pytest.mark.parametrize("tape", [False, True])
+def test_a_guessed_size_asks_for_a_tape_length_only_without_one(monkeypatch, tmp_path, tape):
+    monkeypatch.setattr(auto_place, "section_frame", lambda m, h: (np.eye(4), {"scale_from": "camera step", "scale": 1.0}))
+    logs = []
+    m = cm.Model({}, {1: cm.Image(1, np.array([1.0, 0, 0, 0]), np.zeros(3), 1, "1.jpg")}, {})
+    monkeypatch.setattr(auto_place.cmodel, "read_model", lambda d: m)
+    auto_place.place(["a"], {"a": sr.Source("a", Path("a"), Path("a"))}, "colmap", tmp_path, sr.Opts(), log=logs.append, tape=tape)
+    line, = [x for x in logs if "size is a guess" in x]
+    assert ("Add a tape-measured" in line) is not tape
