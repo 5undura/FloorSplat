@@ -142,3 +142,69 @@ def test_one_linked_image_does_not_stop_the_link(tmp_path, monkeypatch):
     first = next(iter(cm.read_model(pr.section("room").data_clean / "sparse" / "0").images.values())).name
     monkeypatch.setattr(ra, "linked_images", lambda db, A, B: {"room__" + first})
     assert Link().run(StageContext(pr, None, None, lambda m: None)).ok
+
+
+def _cams(**f):
+    """name -> model with one 704 x 1256 camera of this focal length"""
+    return {n: cm.Model({1: cm.Camera(1, 1, 704 + i, 1256, np.array([v, v * 1.01, 352, 628]))}, {}, {}) for i, (n, v) in enumerate(f.items())}
+
+
+def test_focal_groups_only_one_camera_that_disagrees():
+    g = sl.focal_groups(_cams(a=1045, b=1102, c=1066))
+    assert set(g) == {"a", "b", "c"} and len(set(g.values())) == 1 and abs(g["a"] - 1066 * 1.01 ** 0.5) < 1e-6
+    assert sl.focal_groups(_cams(a=580, b=585)) == {}                       # 0.9% apart: nothing to do
+    assert set(sl.focal_groups(_cams(a=1045, b=1080, c=1066, d=1240))) == {"a", "b", "c"}   # d: another camera or zoom
+    two = _cams(a=1045, b=1100)
+    two["b"].cameras[1].width = 1256
+    assert sl.focal_groups(two) == {}                                       # another photo size
+    two = _cams(a=1045, b=1100)
+    two["b"].cameras[2] = two["b"].cameras[1]
+    assert sl.focal_groups(two) == {}                                       # several cameras in one section: left alone
+
+
+def test_adjusted_section_keeps_old_place_and_new_shape():
+    old = _section("b", 12).model
+    M = sim(3.0, (5, -2, 1))
+    got = {i: cm.Image(i + 50, im.q, im.t.copy(), 7, "b__" + im.name) for i, im in old.images.items() if i > 1}
+    last = max(got)
+    got[last].t = got[last].t - got[last].R @ np.array([0, 0.05, 0])        # the shape changes a little
+    sl.move_model(cm.Model({}, got, {}), M)                                 # and COLMAP may return any size and place
+    before = {i: im.center.copy() for i, im in old.images.items()}
+    m = sl.adjusted_section(old, got, "b", 60.0)
+    d = {i: np.linalg.norm(m.images[i].center - before[i]) for i in before}
+    assert d.pop(1) == 0 and 0.03 < d.pop(last) < 0.06 and max(d.values()) < 0.02
+    assert abs(m.cameras[1].params[0] - 60) < 1e-9 and old.cameras[1].params[0] == 50     # the section on disk is not touched
+    assert np.allclose(old.images[last].center, before[last])
+
+
+def test_link_uses_one_focal_length(tmp_path, monkeypatch):
+    """The room found a focal length 3% off: both are adjusted with the middle one, link still finds the room, a rerun repeats nothing."""
+    import json
+    from floorsplat.stages.base import StageContext
+    from floorsplat.stages.link import Link
+    from test_q_link_joint import fake_colmap, make_two_sections
+    pr = make_two_sections(tmp_path / "p")
+    d = pr.section("room").data_clean / "sparse" / "0"
+    m = cm.read_model(d)
+    f0 = float(next(iter(m.cameras.values())).params[0])
+    for c in m.cameras.values():
+        c.params = np.array(c.params, float) * np.array([1.03, 1.03, 1, 1])[:len(c.params)]
+    cm.write_model(m, d)
+    calls = []
+    monkeypatch.setattr("floorsplat.colmap.runner.run", fake_colmap(pr, calls))
+    pr.cfg.link.keep_work = True
+    assert Link().run(StageContext(pr, None, None, lambda x: None)).ok
+    rep = json.loads(pr.link_json.read_text(encoding="utf-8"))
+    assert len(rep["focal"]) == 2 and {round(r["focal"], 3) for r in rep["focal"].values()} == {round(f0 * 1.015, 3)}
+    assert abs(rep["focal"]["room"]["found"] - f0 * 1.03) < 0.01
+    got = {round(float(c.params[0]), 3) for c in cm.read_cameras(pr.link_model).values()}
+    assert got == {round(f0 * 1.015, 3)}
+    from test_q_link_joint import TRUE_ROOM
+    assert np.allclose(rep["sections"]["room"]["matrix_4x4"], TRUE_ROOM, atol=1e-5)
+    pr.link_json.unlink()                                                    # stopped before the end: the finished steps stay
+    calls.clear()
+    assert Link().run(StageContext(pr, None, None, lambda x: None)).ok
+    assert "bundle_adjuster" not in calls and "point_triangulator" not in calls
+    pr.cfg.link.common_focal = False
+    assert Link().run(StageContext(pr, None, None, lambda x: None)).ok
+    assert "focal" not in json.loads(pr.link_json.read_text(encoding="utf-8"))

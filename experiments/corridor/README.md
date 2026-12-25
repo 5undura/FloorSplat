@@ -8,7 +8,7 @@ weak spots stay open: sections that are bent themselves, and the size guess wher
 [ADVIO](https://github.com/AaltoVision/ADVIO) videos 13 to 19 (iPhone 6s, 720x1280, two office buildings, licence CC BY-NC 4.0:
 only measured with, nothing of it is in this repository). 19 sections of 12 to 28 s, 110 images each at most, registered separately with COLMAP.
 Reference = ARKit poses moved onto ADVIO's positions, because ADVIO's own orientation is tilted by up to 10 degrees. It is good to
-0.2 to 0.9 m and about 10% in size, so smaller errors than that mean nothing here.
+0.2 to 0.9 m and about 10% in size, so smaller errors than that mean nothing here. (More on how far the trackers disagree: [link_size](../link_size).)
 
 ## Registration
 17 of 19 sections were within 0.3 m (median per section). One came out broken (3.7 m) and one was 1.7 m and 9 degrees off without any warning.

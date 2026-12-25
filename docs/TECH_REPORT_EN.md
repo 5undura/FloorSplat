@@ -179,6 +179,8 @@ Per-section registration gives each section its own coordinates. link ties them 
 3. **Features and pairs**: features are extracted per section and camera. Pairs come in three kinds.
    - Within a section: covisibility k=12 + 3 temporal neighbours
    - Between sections: around contacts
+   - Sections that look like one camera but found focal lengths more than 1% apart are adjusted again by themselves with the middle
+     value (`link.common_focal`). Otherwise the joined sections ended 6 to 10% apart in size (`experiments/link_size`).
 4. **Initial alignment** (`_align_one`): attach with `image_registrator`, then fit sim3 (rotation voting + least squares + outlier removal).
    - Acceptance (`judge_fit`): at least 10 inliers, inlier ratio at least 0.3, spread at least 0.5 m, scale 0.8–1.25.
    - On failure, retry with contacts → camera contacts → whole sample, in that order.

@@ -86,7 +86,7 @@ def opts_from(cfg) -> sfm_link.LinkOpts:
                              max_cross_a=lc.max_cross_a, max_cross_b=lc.max_cross_b, covis_k=lc.covis_k,
                              fixed_radius=lc.fixed_radius, max_image_size=lc.max_image_size, min_reg=lc.min_reg,
                              broad_fallback=lc.broad_fallback, ba_gpu=lc.ba_gpu, ba_backend=lc.ba_backend,
-                             min_tracks=lc.min_tracks, keep_work=lc.keep_work)
+                             min_tracks=lc.min_tracks, common_focal=lc.common_focal, keep_work=lc.keep_work)
 
 
 def warnings_for(rep: dict, lc) -> tuple[list[str], list[str]]:

@@ -17,6 +17,9 @@ Steps (each leaves its result in the work folder; a rerun continues from the las
  3 pairs     within a section: images sharing >= 30 points in the section model (top covis_k each) + time
              neighbours +-3 (natural name order). Between sections: images near each contact (trusted side
              door_radius, the side being placed room_radius, both thinned) all x all. matches_importer.
+ 3b lens     sections of one camera that found different focal lengths (more than focal_differ apart) are adjusted again, each
+             by itself, with one common focal length (common_focal). A focal length that is 3% off changes a section's size
+             and shape a little; bundle adjustment then pulled the joined sections 6 to 10% apart (experiments/link_size).
  4 init      sections in breadth-first order from the reference: fixed poses of the placed sections near the
              section's contacts -> point_triangulator. The section gets 3D points from its own poses too, and all
              matches between the two vote for one similarity (rigid_align, 12-23). Two places fit: these pairs are
@@ -89,6 +92,7 @@ class LinkOpts:
     strong_spread_m: float = 1.0
     strong_scale_range: tuple = (0.4, 2.5)
     min_tracks: int = 50              # two sections sharing fewer 3D points are not tied in the full BA (0 = tie all)
+    common_focal: bool = True         # one focal length for sections of one camera (step 3b)
     keep_work: bool = False           # False: delete per-round alignment models and BA intermediates (46 GB on 5th)
 
 
@@ -491,6 +495,49 @@ def _registered(im: cm.Image) -> bool:
 
 
 # ---------------------------------------------------------------- main
+FOCAL_DIFFER = 0.01  # step 3b: nothing to do while the focal lengths are this close (flat sections: 0.9% apart at most)
+FOCAL_SAME = 0.04    # further than this from the middle one: taken for another camera or zoom, left alone
+SIZE_SAME = 0.05     # undistorted photos of one camera differ this little in width and height
+
+
+def _focal(c: cm.Camera) -> float:
+    return float(np.sqrt(c.params[0] * c.params[1 if len(c.params) == 4 else 0]))
+
+
+def focal_groups(models: dict[str, cm.Model]) -> dict[str, float]:
+    """section -> common focal length (geometric mean of fx and fy), for sections that look like one camera but found focal
+    lengths more than FOCAL_DIFFER apart. Only sections with one pinhole camera."""
+    info = {}
+    for n, m in models.items():
+        cams = list(m.cameras.values())
+        if len(cams) == 1 and cm.CAM_NAMES.get(cams[0].model) in ("PINHOLE", "SIMPLE_PINHOLE"):
+            c = cams[0]
+            info[n] = (_focal(c), c.width, c.height)
+    out: dict[str, float] = {}
+    left = list(info)
+    while left:
+        w, h = info[left[0]][1:]
+        size = [n for n in left if max(abs(info[n][1] / w - 1), abs(info[n][2] / h - 1)) <= SIZE_SAME]
+        left = [n for n in left if n not in size]
+        mid = float(np.median([info[n][0] for n in size]))
+        same = [n for n in size if abs(np.log(info[n][0] / mid)) <= FOCAL_SAME]
+        f = [info[n][0] for n in same]
+        if len(same) > 1 and np.log(max(f) / min(f)) > FOCAL_DIFFER:
+            out.update({n: float(np.median(f)) for n in same})
+    return out
+
+
+def with_focal(m: cm.Model, focal: float) -> dict[int, cm.Camera]:
+    """The section's cameras with this focal length; the ratio of fx and fy stays."""
+    out = {}
+    for k, c in m.cameras.items():
+        q = np.array(c.params, float)
+        nf = 2 if len(q) == 4 else 1
+        q[:nf] *= focal / _focal(c)
+        out[k] = cm.Camera(k, c.model, c.width, c.height, q)
+    return out
+
+
 def link(sections: list[SectionInput], work: Path, exe: str, opts: LinkOpts,
          doors: list[tuple[float, float]] | None = None, log: Callable[[str], None] = print) -> dict:
     """Run steps 1~6 in work (resumable). Returns the report; the building model is work/building/sparse/0 and the
@@ -599,6 +646,43 @@ def link(sections: list[SectionInput], work: Path, exe: str, opts: LinkOpts,
         path.mkdir(parents=True, exist_ok=True)
         cm.write_model(cm.Model(cams, imgs, {}), path)
         return len(imgs)
+
+    # 3b one focal length for sections of one camera
+    fp = work / "focal.json"
+    if fp.exists():
+        FR = json.loads(fp.read_text(encoding="utf-8"))
+    else:
+        FR = {n: {"focal": f} for n, f in (focal_groups({n: S[n].model for n in names}) if opts.common_focal else {}).items()
+              if not S[n].pinned}
+        fp.write_text(json.dumps(FR, indent=1), encoding="utf-8")
+    for n, r in FR.items():
+        w = work / "focal" / n
+        old = S[n].model
+        if not (w / "adjusted" / "images.bin").exists():
+            shutil.rmtree(w, ignore_errors=True)
+            S[n].model = cm.Model(with_focal(old, r["focal"]), old.images, old.points)
+            write_init(w / "0", {n: np.eye(4)}, lambda s, nm: True)
+            src = "0"
+            for k in range(1, 4):
+                dst = "part" if k == 3 else f"ba{k}"
+                for d in (f"tri{k}", dst):
+                    (w / d).mkdir(parents=True)
+                col("point_triangulator", "--database_path", db, "--image_path", img_all, "--input_path", w / src,
+                    "--output_path", w / f"tri{k}", "--clear_points", "1", *TRI_ARGS)
+                col("bundle_adjuster", "--input_path", w / f"tri{k}", "--output_path", w / dst,
+                    "--BundleAdjustment.refine_focal_length", "0", "--BundleAdjustment.refine_principal_point", "0",
+                    "--BundleAdjustment.refine_extra_params", "0", *runner.BA_STOP)
+                src = dst
+            (w / "part").rename(w / "adjusted")
+            for d in ("0", "tri1", "ba1", "tri2", "ba2", "tri3"):
+                shutil.rmtree(w / d, ignore_errors=True)
+        S[n].model = adjusted_section(old, cm.read_images(w / "adjusted"), n, r["focal"])
+        P0[n] = poses(S[n].model, start[n])
+        r["found"] = round(_focal(next(iter(old.cameras.values()))), 2)
+    if FR:
+        fp.write_text(json.dumps(FR, indent=1), encoding="utf-8")
+        log("link: one focal length for sections of one camera: "
+            + ", ".join(f"{n} {r['found']:.0f} -> {r['focal']:.0f}" for n, r in FR.items()))
 
     # 4 init alignment
     ip = work / "init_align.json"
@@ -735,6 +819,8 @@ def link(sections: list[SectionInput], work: Path, exe: str, opts: LinkOpts,
     J = cm.read_model(F / "ba2")
     ties = json.loads(tp.read_text(encoding="utf-8")) if tp.exists() else None    # none: BA of an older version
     rep = gauge_and_report(J, S, start, ref, IA, C, cur, ties["tied"] if ties and opts.min_tracks > 0 else None)
+    if FR:
+        rep["focal"] = FR
     if ties:
         rep["shared_points"] = ties["shared"]
     if not used and (F / "ba_backend.json").exists():   # BA result reused from an earlier run
@@ -754,6 +840,22 @@ def link(sections: list[SectionInput], work: Path, exe: str, opts: LinkOpts,
     px = ", ".join(f"{k} {v:.2f}" if isinstance(v, float) else f"{k} {v or 'not read'}" for k, v in rep["reproj_px"].items())
     log(f"link done: {len(J.images):,} images, {len(J.points):,} points, reprojection error (px): {px}")
     return rep
+
+
+def adjusted_section(old: cm.Model, got: dict[int, cm.Image], n: str, focal: float) -> cm.Model:
+    """The section with the poses of got (images <n>__<name>), moved back onto its own old poses as one piece, so placements and
+    results made in its old coordinates still fit. Images got does not have keep their pose."""
+    new = {split_bname(im.name)[1]: im for im in got.values()}
+    ims = {k: cm.Image(im.id, im.q, im.t, im.camera_id, im.name, im.xy, im.pid) for k, im in old.images.items()}
+    both = [im for im in ims.values() if im.name in new]
+    size = float(np.linalg.norm(np.ptp([im.center for im in both], axis=0)))
+    M, _ = fit_sim3([new[im.name].R for im in both], [new[im.name].center for im in both], [im.R for im in both],
+                    [im.center for im in both], pos_tol=0.1 * size)
+    back = poses(cm.Model({}, {i: new[im.name] for i, im in enumerate(both)}, {}), M)
+    for im in both:
+        R, C = back[bname(n, im.name)]
+        im.q, im.t = plyio.mat_to_quat(R[None])[0], -R @ C
+    return cm.Model(with_focal(old, focal), ims, old.points)
 
 
 def shared_tracks(J: cm.Model) -> dict[tuple[str, str], int]:

@@ -808,6 +808,10 @@ class LinkCfg:
     # a section needs one contact with this many shared 3D points (qa link gate). Two sections that share fewer in all are
     # not tied in the bundle adjustment: a few look-alike points changed a section's size by up to 23%
     min_tracks: int = 50
+    # sections of one camera (same photo size, focal lengths within 8%) that found focal lengths more than 1% apart are adjusted
+    # again with the middle one before they are joined; otherwise their sizes were pulled 6 to 10% apart
+    # (experiments/link_size). Turn off when the sections were filmed with different phones or zooms
+    common_focal: bool = True
     keep_work: bool = False           # keep per-round alignment models / BA intermediates (5th: 46 GB filled C:)
 
 

@@ -13,6 +13,11 @@ listed under "Upgrading" in that release.
   result is not bent and at least 10 images are gained; the other four stayed as they were (experiments/partial_room).
 - Registration no longer says "the result covers part of the section" when every image is in the model used and COLMAP also left a small second one.
 
+### Fixed: a joined section came out 6 to 10% wrong in size
+- Two sections filmed with one phone found focal lengths 3 to 6% apart, and link's bundle adjustment then changed the size of one of them. Link now
+  gives sections that look like one camera a common focal length first: 5.9% became 1.9%, and 9.6% became 0.9%, on the two pairs measured
+  (`experiments/link_size`). Off: `link.common_focal: false`, for sections filmed with different phones. A finished link counts as out of date.
+
 ### Fixed: what a full run on two phone clips showed (no plan, corridor and room, training replaced by a stand-in)
 - A taped `corridor_width` was "not measurable" when doors or pillars leave no pair of facing walls at the middle of the section. It is now
   measured along the walked path. The message names other ways when that fails too.
