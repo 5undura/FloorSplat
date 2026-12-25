@@ -72,6 +72,17 @@ The first and fourth row changed the method. In 13e the second model was bent by
 one it put 134 images up to 6.7 m off. Since then every model is checked for bends before it is added. Without it, the frames in between brought all
 back.
 
+## Held-out test (this part was written before anything was measured, 2026-12-26)
+The limits were chosen on the sections above. Here they are tried on floors that played no part in it.
+- **Data**: the SlugTrails floors registered for the held-out test of [false_joins](../false_joins), with the code from before `gather_parts`: PS_2 (a building not used
+  before), BE_0, E2_3, BE_1. One section per corridor, cut on the walked path alone. Floors not registered in time are named as open.
+- **Which sections**: every finished one with 10 or more extracted images outside the largest model. All of them, whatever comes out.
+- **How**: `bring_back.py` on the models register ended with. Models that its bend retries left behind (`sparse_fold*`) are tried too if they are split in the same way, but
+  listed apart: the same video, so not independent.
+- **Errors** as above, against the SlugTrails reference. Off = over 1 m or 10 degrees. A section got worse if more images are off than before. A refusal was right if the refused model has
+  more images off than before, wrong if not.
+- **Fixed whatever comes out**: every limit in `gather.py`. If something fails it is described, not tuned on these sections.
+
 ## Limits
 - 9 sections of two corridor buildings and one home, limits chosen on the same ones. No held-out set.
 - A wrong part is only noticed at the places where it was joined, or if it is bent. A model that is wrong without being noticed stays wrong (16b, third attempt).
