@@ -97,7 +97,23 @@ What the changes made since give end to end. The first measurement (2026-12-24) 
 - In a piece of its own the section that sets its frame counts as left out with a warning (it is beside the others), the ones joined to it are judged against it. Without a plan the first section of each floor does not count, as before.
 - With the plan: the plan is added to a copy after registration, as before; no route.
 
-**Not measured yet.**
+### Registration
+| Section | Images in the model, before | Now | More than 0.5 m off, now | Median error of the others |
+|---|---|---|---|---|
+| BE_2 a | 432 of 564 | **563** | 0 | 0.08 m |
+| BE_2 b | 339 of 339 | same | 77, folded as before | 0.04 m |
+| BE_2 c | 183 of 470 | **339** | 0 | 0.08 m |
+| BE_2 d | 279 of 355 | same, not tried: wrong itself | 52 | 0.24 m |
+| BE_2 e | 169 of 362 | same, larger model refused | 0 | 0.02 m |
+| BE_2 f | 329 of 584 | **584** | 0 | 0.14 m |
+| E2_2 a, b, f | 497, 210, 120, all | same | 2 single images in a | 0.12, 0.32, 0.08 m |
+| E2_2 d | 132 of 221 | **220** | 0 | 0.05 m |
+| E2_2 h | 104 of 272 | **124** | 0 | 0.03 m |
+| E2_2 c, e, g | registered anew | 500, 563, 383, all | e: 27 images scattered (up to 47 m) | 0.14, 0.31, 0.05 m |
+
+Nine of 14 sections now have 90% or more of their images (before: 7).
+
+**Placement and link: not measured yet.**
 
 ## Limits
 - Two floors, one walk each, 14 sections. These are counts, not rates. As recorded: BE_2 only, registration only.
