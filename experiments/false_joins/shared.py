@@ -19,9 +19,19 @@ def load(n):
     m=cm.read_model(src(n).model_dir); na,Rw,C,cid=sr.cam_table(m); return m,na,Rw,C,cid
 def frame(n):
     m=load(n)[0]; return ap.section_frame(m)
+def forget(n):
+    """Take a half-done section out of the database: features made later would get a second camera."""
+    if not DB.exists(): return
+    with sqlite3.connect(DB) as c:
+        if not c.execute("SELECT 1 FROM sqlite_master WHERE name='images'").fetchone(): return
+        I=[(i,k) for i,k,m in c.execute('SELECT image_id,camera_id,name FROM images') if m.startswith(n+'__')]
+        for i,_ in I:
+            for t,k in (('keypoints','image_id'),('descriptors','image_id'),('frame_data','data_id'),('frames','frame_id'),('images','image_id')): c.execute(f'DELETE FROM {t} WHERE {k}=?',(i,))
+            for t in ('matches','two_view_geometries'): c.execute(f'DELETE FROM {t} WHERE pair_id/{ra.MAX_ID}=? OR pair_id%{ra.MAX_ID}=?',(i,i))
+        for k in {k for _,k in I}: c.execute('DELETE FROM rigs WHERE rig_id=?',(k,)); c.execute('DELETE FROM cameras WHERE camera_id=?',(k,))
 def prep(n):
-    if (O/n/'tri_d/images.bin').exists(): return
-    t=time.time(); shutil.rmtree(O/n,ignore_errors=True); (O/n/'img').mkdir(parents=True); m,na,Rw,C,cid=load(n); assert len(set(cid))==1; cam=m.cameras[cid[0]]
+    if (O/n/'frame.json').exists(): return
+    forget(n); t=time.time(); shutil.rmtree(O/n,ignore_errors=True); (O/n/'img').mkdir(parents=True); m,na,Rw,C,cid=load(n); assert len(set(cid))==1; cam=m.cameras[cid[0]]
     U=sorted(set(sel(len(na),60))|set(sel(len(na),150)))
     for i in U: os.link(src(n).image_dir/na[i],O/n/'img'/im(n,na[i]))
     col('feature_extractor','--database_path',DB,'--image_path',O/n/'img','--ImageReader.single_camera','1','--ImageReader.camera_model',cm.CAM_NAMES[cam.model])
@@ -40,7 +50,7 @@ def prep(n):
         cm.write_model(cm.Model({dc:cm.Camera(dc,cam.model,cam.width,cam.height,np.asarray(cam.params,float))},I,{}),O/n/f'init_{tag}'); (O/n/f'tri_{tag}').mkdir()
         # a database with only this set's pairs, as align_pair would have (the other set's pairs would add points)
         col('point_triangulator','--database_path',DB,'--image_path',O/n/'img','--input_path',O/n/f'init_{tag}','--output_path',O/n/f'tri_{tag}','--clear_points','1','--refine_intrinsics','0','--Mapper.ba_refine_focal_length','0','--Mapper.ba_refine_extra_params','0')
-    M,rec=frame(n); json.dump(dict(M=M.tolist(),rec={k:str(v) for k,v in rec.items()}),open(O/n/'frame.json','w'))
+    M,rec=frame(n); (O/n/'frame.tmp').write_text(json.dumps(dict(M=M.tolist(),rec={k:str(v) for k,v in rec.items()}))); (O/n/'frame.tmp').rename(O/n/'frame.json')      # last: marks the section as done
     print(n,len(na),len(U),round(time.time()-t),'s',flush=True)
 def pts(n,t,_c={}):
     if (n,t) not in _c:
@@ -67,7 +77,7 @@ def pair(a,b,modes='fd'):
                 i2=p%ra.MAX_ID; i1=(p-i2)//ra.MAX_ID
                 if (i1 in A_ and i2 in B_): n.append((i1,i2,r))
                 elif (i2 in A_ and i1 in B_): n.append((i2,i1,r))
-        pickle.dump(dict(a=a,b=b,t=t,d=d,S=S,rec=rec,why=why,tvg=n,sA=sA),open(f,'wb'))
+        g=f.with_suffix('.tmp'); g.write_bytes(pickle.dumps(dict(a=a,b=b,t=t,d=d,S=S,rec=rec,why=why,tvg=n,sA=sA))); g.rename(f)
         print(json.dumps(dict(a=a,b=b,t=t,ok=not why,why=why[:90],**{x:rec.get(x) for x in('matches','votes','share','rival','images_b','images_a','spread_m')},tvg=len(n),match_s=round(tm),s=round(time.time()-t0))),flush=True)
 if __name__=='__main__':
     (O/'res').mkdir(exist_ok=True)
