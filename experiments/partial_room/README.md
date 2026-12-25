@@ -27,7 +27,7 @@ Limits = fewer matches needed to add an image (15 instead of 30, 15% instead of 
 images of the break. So both are needed, and the result has to be checked: e lands on the wrong place.
 
 ## What register does now (`colmap/gather.py`)
-1. Another model that shares 6 or more images with the largest one, 80% of which lie on each other, is laid on it.
+1. Another model that shares 6 or more images with the largest one, 80% of which lie on each other, is laid on it (without the shared ones that do not).
 2. Where a model still ends, left-out frames are added in a copy of the database and COLMAP goes on from the model with the lower limits (up to 3 times).
 3. The result is used only if the images filmed right after each other agree with it (`../silent_fold`), the vertical edges do not call it bent
    (`../bent_section`) and it has at least 10 images more. The model to be added has to pass as well. A single image that jumps away and back is left out.
@@ -83,8 +83,22 @@ The limits were chosen on the sections above. Here they are tried on floors that
   more images off than before, wrong if not.
 - **Fixed whatever comes out**: every limit in `gather.py`. If something fails it is described, not tuned on these sections.
 
+### Result so far: PS_2
+| Section | Images before | After | Error before: median / max | Brought back: median / max | Off, before / after | Time added |
+|---|---|---|---|---|---|---|
+| PS_2 e, method as planned | 201 of 268 | **268** | 0.05 / 0.08 m | 0.07 / 0.09 m | 0 / **1** | 98 s |
+| PS_2 e, after the fix below | 201 of 268 | **268** | 0.05 / 0.08 m | 0.05 / 0.08 m | 0 / 0 | 67 s |
+| PS_2 d | 221 of 371 | same | 0.07 / 3.04 m | not tried, rightly: 32 images are off already, and it was noticed | 32 / 32 | 5 s |
+
+PS_2 a, b and c came out whole. The two other mappings of d are the same as d (32 and 36 off, not tried).
+
+**It showed a fault.** The first image of e was right before (0.04 m) and stood 7.7 m off afterwards. The smaller model had it too, 7.8 m off on 7 points: the one of the 13
+shared images that did not agree. `model_merger` took its place from there. Now shared images that do not lie on each other are left out of the smaller model before the two
+are merged. No limit was changed for it. The count of agreeing images was also corrected: when no good fit was found it counted images that only pointed the same way (16c, third attempt:
+17 of 17 where 2 fit). The sections in the table above keep their counts. **From here on the floors are run with the fix**, so PS_2 e is no longer unseen for it.
+
 ## Limits
-- 9 sections of two corridor buildings and one home, limits chosen on the same ones. No held-out set.
+- 9 sections of two corridor buildings and one home, limits chosen on the same ones. Held out so far: two split sections of one building (above).
 - A wrong part is only noticed at the places where it was joined, or if it is bent. A model that is wrong without being noticed stays wrong (16b, third attempt).
 - The place of the part can rest on the shared images alone. `diagnose` then says "nothing holds the section together at ..."; look at it in a viewer.
 - Phone clips at 0.9 megapixels, CPU, one COLMAP thread; the machine was running other work, so times are upper bounds. COLMAP results differ from run to run.
