@@ -1195,7 +1195,7 @@ def split_sections(names: list[str], plys: dict, layout: dict, secmap: dict, mas
                f"(seam {rec['seam_points']:,}, decided by view count {rec['seam_by_views']:,}"
                + (f", kept {rescued:,} owned elsewhere with no splat within {cover} m there" if cover > 0 else "") + ")")
         notes.append(msg)
-        log(msg)
+        log(f"{n}: {k:,} splats kept, {len(keep) - k:,} left to the sections filmed closer to that place")
     del pts, trees
 
 
@@ -2231,7 +2231,8 @@ def far_crop(names, plys, layout, secmap, masks, plan, on_plan, mc, notes, log=l
             layout[n]["far_crop"] = {"applied": True, "action": "drop", "basis": how, "dropped": nfar}
             msg = f"{n}: dropped {nfar:,} far floating splats outside captured area ({how})"
         notes.append(msg)
-        log(msg)
+        if nfar:
+            log(msg)
 
 
 

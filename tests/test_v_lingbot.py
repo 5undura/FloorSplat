@@ -330,7 +330,7 @@ def test_gui_lingbot_toggle_and_plan(tmp_path, monkeypatch):
     c = TestClient(create_app(root))
     plan = c.get("/api/run/plan").json()
     rows = {r["stage"]: r for r in plan["sections"][0]["stages"]}
-    assert "poses" not in rows and rows["register"]["minutes"][1] / rows["register"]["minutes"][0] == 420 / 120   # scaled by frame count
+    assert "poses" not in rows and rows["register"]["minutes"][1] / rows["register"]["minutes"][0] == pytest.approx(420 / 120)   # scaled by frame count
     g = c.get("/api/settings/lingbot").json()
     assert not probes and g["enabled"] is False and "BY-NC" in g["license"]   # opening the GUI runs nothing (P18-2)
     assert any("not checked" in w for w in g["warnings"])

@@ -163,9 +163,9 @@ def hours_text(h: float) -> str:
 
 
 def _placed_by_images(project) -> bool:
-    """First merge of sections without a floor plan: it looks for the same place in their images."""
+    """Sections without a floor plan: merge looks for the same place in their images."""
     cfg = getattr(project.cfg, "merge", None)
-    return bool(getattr(cfg, "auto_place", False)) and not project.has_space and not project.layout_json.exists()
+    return bool(getattr(cfg, "auto_place", False)) and not project.has_space
 
 
 def estimate(project, todo: list[tuple[str, str]]) -> Estimate:

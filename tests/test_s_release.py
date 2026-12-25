@@ -102,6 +102,16 @@ def test_estimate_scales_with_frame_size_and_gpu(tmp_path, monkeypatch):
     assert "8.0 GB GPU" in e.note or "8 GB GPU" in e.note
 
 
+def test_first_merge_counts_the_image_search(tmp_path):
+    """It said '~0.0 h'; matching two clips took 3.4 min."""
+    pr = _proj(tmp_path, [250, 250])
+    pr.cfg.merge = SimpleNamespace(auto_place=True)
+    pr.has_space = False
+    assert 0.1 < preflight.estimate(pr, [("*", "merge")]).hours < 0.12
+    pr.has_space = True
+    assert preflight.estimate(pr, [("*", "merge")]).hours < 0.02
+
+
 def test_disk_gate():
     assert preflight.Estimate(gb=10, free_gb=12).disk_ok
     assert not preflight.Estimate(gb=10, free_gb=11).disk_ok          # 15% margin
