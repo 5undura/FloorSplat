@@ -88,6 +88,7 @@ The limits were chosen on the sections above. Here they are tried on floors that
 |---|---|---|---|---|---|---|
 | PS_2 e, method as planned | 201 of 268 | **268** | 0.05 / 0.08 m | 0.07 / 0.09 m | 0 / **1** | 98 s |
 | PS_2 e, after the fix below | 201 of 268 | **268** | 0.05 / 0.08 m | 0.05 / 0.08 m | 0 / 0 | 67 s |
+| PS_2 f, with the fix, unseen | 267 of 422 | **422** | 0.05 / 0.13 m | 0.04 / 0.10 m | 0 / 0 | 138 s |
 | PS_2 d | 221 of 371 | same | 0.07 / 3.04 m | not tried, rightly: 32 images are off already, and it was noticed | 32 / 32 | 5 s |
 
 PS_2 a, b and c came out whole. The two other mappings of d are the same as d (32 and 36 off, not tried).
@@ -98,7 +99,7 @@ are merged. No limit was changed for it. The count of agreeing images was also c
 17 of 17 where 2 fit). The sections in the table above keep their counts. **From here on the floors are run with the fix**, so PS_2 e is no longer unseen for it.
 
 ## Limits
-- 9 sections of two corridor buildings and one home, limits chosen on the same ones. Held out so far: two split sections of one building (above).
+- 9 sections of two corridor buildings and one home, limits chosen on the same ones. Held out so far: three split sections of one building (above).
 - A wrong part is only noticed at the places where it was joined, or if it is bent. A model that is wrong without being noticed stays wrong (16b, third attempt).
 - The place of the part can rest on the shared images alone. `diagnose` then says "nothing holds the section together at ..."; look at it in a viewer.
 - Phone clips at 0.9 megapixels, CPU, one COLMAP thread; the machine was running other work, so times are upper bounds. COLMAP results differ from run to run.
