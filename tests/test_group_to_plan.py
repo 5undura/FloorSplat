@@ -61,7 +61,7 @@ def run(world, monkeypatch, got, layout, **over):
     seen, again = {}, []
     monkeypatch.setattr(auto_place, "place", lambda names, *a, **k: seen.update(names=names, **k) or got)
 
-    def hint(pr, sec, paths, plan, log, h_cam=None):
+    def hint(pr, sec, paths, plan, log, h_cam=None, size_free=None):
         again.append((sec, round(h_cam, 2)))
         return np.eye(4) * 2, {"rooms": [sec]}
     monkeypatch.setattr(merge, "room_hint_section", hint)
@@ -108,6 +108,18 @@ def test_a_room_joined_at_a_look_alike_door_keeps_its_captured_room(world, monke
     run(world, monkeypatch, got, lay)
     assert lay["r0"]["source"] == "room_hint" and "captured room" in lay["r0"]["images_first"]["reason"]
     assert all(off(lay[n]["matrix"], world[1], world[0][n]) < 0.25 for n in ("corr", "r1", "r3"))
+
+
+def test_one_wrong_join_does_not_take_a_right_one_with_it(world, monkeypatch):
+    """SlugTrails 12-24: c joined a look-alike corridor, pulled the group off the plan, and the right one (b) was thrown out too."""
+    wrong = lp._sim(90.0, 1.0, (6.0, 0), np.zeros(2))
+    got = {"r0": {"matrix": np.eye(4), "source": "auto_frame"},
+           "r1": {"matrix": np.eye(4), "source": "auto_images", "ref": "r0"},
+           "corr": {"matrix": wrong, "source": "auto_images", "ref": "r1"}}
+    lay = hinted(world)
+    run(world, monkeypatch, got, lay)
+    assert lay["corr"]["source"] == "room_hint" and "captured room" in lay["corr"]["images_first"]["reason"]
+    assert lay["r1"]["source"] == "auto_images" and all(off(lay[n]["matrix"], world[1], world[0][n]) < 0.25 for n in ("r0", "r1"))
 
 
 def test_sections_in_plan_coordinates_stay_and_are_what_rooms_attach_to(world, monkeypatch):

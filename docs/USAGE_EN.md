@@ -172,6 +172,9 @@ Instead of a route, click **Set captured room** and click the room once (step 3 
 There is one plan but one video per section, so one video may cover only one room or one corridor. For each section you set its **captured rooms**.
 - The default is **automatic**: the rooms that contain registered cameras (before registration, the rooms the route line passes through are shown as a preview).
 - To choose yourself: select the section → tools `⋯` > **Captured rooms (S)** → click rooms to add or remove them (saved right away to `sections\<section>\scope.json`).
+  **Warning "position in … not certain"**: the section fits the plan nearly as well somewhere else (turned 180 degrees, along another corridor), or less than half of its
+  wall points are on walls of the plan. A straight corridor without side openings looks the same both ways round. Check it with **Adjust position in the building**, or draw
+  its **Route (P)**, start first (two clicks for a straight corridor), and run again.
   Filled = selected scope, dashed = the rooms auto would pick. **Back to auto** in Properties clears your choice and goes back to automatic.
 - You can also write it in `project.yaml` instead of the app: `- {name: corridor1, video: D:/capture/1.MP4, rooms: [corridor1]}`.
   Writing different values in both places is an error (use one place only). If it is set in project.yaml, you cannot change it in the app.

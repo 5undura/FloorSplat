@@ -700,8 +700,10 @@ class MergeCfg:
     layout_axes: str = "auto"
     layout_to_plan: str = "auto"
     # If a section without placement (not floor plan coords·not in layout.json) picks a captured room, roughly place it
-    # in that room (placement.room_hint): level (gimbal) + scale from camera height + room center + best of 4
-    # wall-aligned orientations. Seam image alignment refines it afterward
+    # in that room (placement.room_hint): level (gimbal) + size from camera height, then every position, 4 wall-aligned
+    # turns and (when the camera height is only assumed) size 0.75 to 1.35 are compared with all walls of the plan. merge warns
+    # when another placement fits nearly as well or the fit is poor (experiments/plan_turn). Seam image alignment
+    # refines it afterward
     room_hint: bool = True
     # 12-23: join the sections by their images first (as without a floor plan), then place the joined group on the plan
     # with all its captured rooms at once. A room alone fits its rectangle in up to 4 directions and its size is a guess

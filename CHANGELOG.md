@@ -32,6 +32,16 @@ listed under "Upgrading" in that release.
   they were, and a false alarm did no harm. The other 23 are mapped once as before. Each retry takes about as long as the first
   mapping; features and matches are reused.
 
+### Changed: sections placed on the floor plan by their captured rooms
+- The search now tries every position, turn and (when the camera height is only assumed) size, and compares with all walls of the plan,
+  not only those of the captured rooms: what is seen through an opening tells which way round a corridor is. On 160 made-up
+  corridor sections with a poor plan 149 came out right instead of 59 (experiments/plan_turn). About 1 to 4 s per section.
+- merge warns when a section fits the plan nearly as well elsewhere, and names where ("turned 180 degrees", "in corridor2"), or when less than
+  half of its wall points are on walls of the plan. Before, only the log said so, and never when it lay along the wrong corridor. Of the
+  made-up sections 1 was wrong without a warning, before 63. On a real public floor nothing was wrong without a warning, but
+  only 1 of 5 sections was right: where a plan of plain boxes does not show the real walls, the position still has to be set by hand.
+- When several sections joined by images do not fit their captured rooms, only the one that pulls the others off is taken out, not all.
+
 ### Changed: less computing in FloorSplat's own code (same results)
 - The wall see-through measurement, made after train and after finetune, takes about a ninth of the CPU time (150 to 17 s for 3 million
   splats) and a third less memory. Revisit checks (diagnose, register's refinement) take 2.5 times less. The relative poses of

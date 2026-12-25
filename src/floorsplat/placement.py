@@ -16,14 +16,13 @@
      (corridor etc.) (if within 3 m / 20° of the start placement).
 2) Room hint placement (room_hint): rough placement of an unplaced section from its chosen captured room.
    Gimbal level (pair_verify.level_rotation) -> scale from camera height (scale_cue.measure_floor, h = camera_height)
-   -> 4 orientations (90° apart) aligning the dominant horizontal direction of wall-band points (floor + 0.4..1.9 m)
-      to the room polygon's longest edge
-   -> per orientation, start with mean camera center = room center and refine translation only by
-      point -> room wall segment distance (a few iterations)
-   -> score = fraction of points within 0.15 m of wall segments - fraction of cameras outside the room
+   -> plan_search: 4 orientations (90° apart, dominant horizontal direction of the wall-band points, floor + 0.4..1.9 m,
+      along the longest edge of the captured rooms) x sizes x every position that keeps the cameras in the captured rooms
+   -> score = fraction of points within 0.15 m of a wall of the plan (any room: what is seen through an opening decides
+      which way round a corridor is) - fraction of cameras outside the captured rooms
       + bonus for start/end near a door (videos usually start and end at a door).
-   Rectangular rooms score similarly at 180° (recorded as ambiguous); fix with seam image alignment or
-   "manual position adjust".
+   If a different placement scores within 0.05, the result is recorded as ambiguous and merge warns, naming the others;
+   it also warns when fewer than half of the wall points are on plan walls (poor_fit).
 """
 from __future__ import annotations
 
@@ -290,13 +289,187 @@ def room_segments(plan, ids) -> np.ndarray:
     return np.array(segs, float).reshape(-1, 2, 2)
 
 
+# ---------------------------------------------------------------- search over the plan
+UNCLEAR = 0.05          # another placement within this score of the best one: not certain (experiments/plan_turn)
+SIZES = (0.75, 0.8, 0.85, 0.9, 0.95, 1.0, 1.05, 1.1, 1.15, 1.2, 1.25, 1.3, 1.35)     # when the size is a guess
+SIZE_COST = 0.2         # score lost per e-fold away from the guessed size of a section alone
+POOR_FIT = 0.5          # fewer wall points on plan walls than this: not certain (right ones in experiments/plan_turn had 0.53 or more)
+STEP = 0.3              # m between the positions tried first
+
+
+class _PlanGrid:
+    """Look-up maps of a plan: distance to the nearest wall of any room, and per set of rooms whether a place is inside."""
+
+    def __init__(self, plan, room_sets: list[set[str]]):
+        from scipy.ndimage import distance_transform_edt
+
+        from .walls.planes import in_polygon
+        P = np.concatenate([np.asarray(r.floor, float)[:, :2] for r in plan.rooms])
+        self.lo = P.min(0) - 3.0
+        ext = P.max(0) + 3.0 - self.lo
+        self.cell = max(0.05, float(ext.max()) / 3000)
+        nx, ny = np.ceil(ext / self.cell).astype(int) + 1
+        free = np.ones((ny, nx), bool)
+        for a, b in room_segments(plan, [r.id for r in plan.rooms]):
+            t = np.linspace(0, 1, int(np.linalg.norm(b - a) / self.cell * 2) + 2)[:, None]
+            i = self._cells(a + (b - a) * t)
+            free[i[:, 1], i[:, 0]] = False
+        self.dist = np.minimum(distance_transform_edt(free) * self.cell, 5.0).astype(np.float32)
+        self.inside = []
+        for ids in room_sets:
+            m = np.zeros((ny, nx), bool)
+            for r in plan.rooms:
+                if r.id in ids:
+                    F = np.asarray(r.floor, float)[:, :2]
+                    i0, i1 = self._cells(F.min(0) - 0.2), self._cells(F.max(0) + 0.2) + 1
+                    gx, gy = (g.ravel() for g in np.meshgrid(np.arange(i0[0], i1[0]), np.arange(i0[1], i1[1])))
+                    k = in_polygon(self.lo[0] + gx * self.cell, self.lo[1] + gy * self.cell, r.floor, 0.1)
+                    m[gy[k], gx[k]] = True
+            self.inside.append(m)
+
+    def _cells(self, P):
+        return np.floor((P - self.lo) / self.cell + 0.5).astype(np.int64)
+
+    def at(self, grid, P, outside):
+        """Value of a map at the places P (..., 2); `outside` beyond its edge."""
+        i = self._cells(P)
+        ok = np.all((i >= 0) & (i < (grid.shape[1], grid.shape[0])), axis=-1)
+        i = np.where(ok[..., None], i, 0)
+        return np.where(ok, grid[i[..., 1], i[..., 0]], outside)
+
+
+def plan_search(parts: list[tuple[np.ndarray, np.ndarray, list[str]]], plan, sizes=SIZES, *, tol: float = 0.15,
+                bonus=None, size_cost: float = 0.0) -> list[dict]:
+    """Placements of one level frame (metres, up to the sizes tried) on the plan, best first, each more than 1.5 m
+    (median camera) or 15 degrees from the better ones. parts: [(cameras (N, 2), wall-band points (M, 2), captured room
+    ids)], at least one with rooms. bonus: cameras on the plan (list per part with rooms) -> number added to the score.
+    -> [{"A": 2x2, "t": 2, "yaw", "size", "fit", "inside" (per part with rooms), "score"}]"""
+    rng = np.random.default_rng(0)
+
+    def some(P, n):
+        return P[rng.choice(len(P), min(len(P), n), replace=False)]
+
+    def even(C, n):
+        return C[np.linspace(0, len(C) - 1, min(len(C), n)).astype(int)]
+    known = [(np.asarray(C, float), set(ids)) for C, _, ids in parts if len(ids) and len(C)]
+    g = _PlanGrid(plan, [ids for _, ids in known])
+    mid = np.concatenate([even(C, 300) for C, _ in known]).mean(0)          # turned and scaled about the middle camera
+    cams = [even(C, 300) - mid for C, _ in known]
+    walls = np.concatenate([some(np.asarray(X, float), 2000) for _, X, _ in parts if len(X)]) - mid
+    own = [r for r in plan.rooms if any(r.id in ids for _, ids in known)]
+    segs = room_segments(plan, [r.id for r in own])
+    e = segs[:, 1] - segs[:, 0]
+    k = int(np.argmax(np.linalg.norm(e, axis=1)))
+    base = math.degrees(math.atan2(e[k, 1], e[k, 0])) - manhattan_angle(walls)
+
+    def score(yaw, s, m, P):
+        A = s * rot_z(yaw)[:2, :2]
+        fit = float((g.at(g.dist, P @ A.T + m, 9.0) < tol).mean())
+        ins = [float(g.at(k, C @ A.T + m, False).mean()) for k, C in zip(g.inside, cams)]
+        return fit - 1 + float(np.mean(ins)) - size_cost * abs(math.log(s)), fit, ins
+
+    def differs(a, b):
+        if abs((a[1] - b[1] + 180) % 360 - 180) > 15:
+            return True
+        D = a[2] * rot_z(a[1])[:2, :2] - b[2] * rot_z(b[1])[:2, :2]
+        return float(np.median(np.linalg.norm(np.concatenate(cams) @ D.T + a[3] - b[3], axis=1))) > 1.5
+
+    # every position on a grid that keeps the cameras in their rooms, a few hundred points each
+    F = np.concatenate([np.asarray(r.floor, float)[:, :2] for r in own])
+    lo, hi = F.min(0), F.max(0)
+    step = max(STEP, float((hi - lo).max()) / 400)
+    G = np.stack(np.meshgrid(*(np.arange(a, b + step, step) for a, b in zip(lo, hi))), -1).reshape(-1, 2)
+    few, fewc = some(walls, 250), [even(C, 40) for C in cams]
+    start = []
+    for q in range(4):
+        found = []
+        for s in sizes:
+            A = s * rot_z(base + 90 * q)[:2, :2]
+            ins = np.zeros(len(G))
+            for m, C in zip(g.inside, fewc):
+                for x in C @ A.T:
+                    ins += g.at(m, G + x, False) / len(C) / len(cams)
+            i = np.flatnonzero(ins >= ins.max() - 0.4)          # a room video may start and end in the corridor
+            i = i[np.argsort(-ins[i], kind="stable")[:4000]]
+            fit = np.zeros(len(i))
+            for x in few @ A.T:
+                fit += g.at(g.dist, G[i] + x, 9.0) < tol + 0.1
+            sc = fit / len(few) - 1 + ins[i] - size_cost * abs(math.log(s))
+            found += [(float(sc[j]), base + 90 * q, s, G[i[j]]) for j in np.argsort(-sc, kind="stable")[:40]]
+        found.sort(key=lambda c: -c[0])
+        best = []
+        for c in found:
+            if all(differs(c, o) or abs(c[2] / o[2] - 1) > 0.08 for o in best):
+                best.append(c)
+            if len(best) == 6:
+                break
+        start += best
+
+    def climb(yaw, s, m, P, steps):
+        """Small steps in position, turn and size while the score grows."""
+        sc = score(yaw, s, m, P)[0]
+        for d in steps:
+            moves = [(0, 0, (d, 0)), (0, 0, (-d, 0)), (0, 0, (0, d)), (0, 0, (0, -d)), (4 * d, 0, (0, 0)), (-4 * d, 0, (0, 0))]
+            if len(sizes) > 1:
+                moves += [(0, d / 5, (0, 0)), (0, -d / 5, (0, 0))]
+            for _ in range(12):
+                grew = False
+                for dy, ds, dm in moves:
+                    s1 = s * (1 + ds)
+                    if ds and not min(sizes) * 0.97 <= s1 <= max(sizes) * 1.03:
+                        continue
+                    v = score(yaw + dy, s1, m + dm, P)[0]
+                    if v > sc + 1e-6:
+                        sc, yaw, s, m, grew = v, yaw + dy, s1, m + np.array(dm), True
+                if not grew:
+                    break
+        return yaw, s, m
+
+    def judged(yaw, s, m):
+        sc, fit, ins = score(yaw, s, m, walls)
+        A = s * rot_z(yaw)[:2, :2]
+        t = m - A @ mid
+        sc += bonus([C @ A.T + m for C in cams]) if bonus else 0.0
+        return sc, yaw, s, m, {"A": A, "t": t, "yaw": yaw % 360.0, "size": s, "fit": fit, "inside": ins, "score": sc}
+
+    P = some(walls, 700)
+    out = sorted((judged(*climb(yaw, s, m, P, (0.3, 0.15, 0.08, 0.04))) for _, yaw, s, m in start), key=lambda c: -c[0])
+    uniq = []
+    for c in out:
+        if all(differs(c, o) for o in uniq):
+            uniq.append(c)
+    # the likely ones once more with all points
+    uniq[:4] = [judged(*climb(*c[1:4], walls, (0.08, 0.04, 0.02, 0.01))) for c in uniq[:4]]
+    uniq.sort(key=lambda c: -c[0])
+    return [c[4] for c in uniq]
+
+
+def rivals(found: list[dict], where: list[str]) -> list[str]:
+    """The placements of plan_search that fit nearly as well as the best one, in words. where: rooms of each."""
+    b, out = found[0], []
+    for c, w in list(zip(found, where))[1:]:
+        if c["score"] < b["score"] - UNCLEAR:
+            continue
+        turn = round(((c["yaw"] - b["yaw"] + 180) % 360 - 180) / 90) * 90 % 360
+        what = f"turned {turn} degrees" if turn else "moved along"
+        out.append(what + (f" (in {w})" if w and w != where[0] else ""))
+    return list(dict.fromkeys(out))
+
+
+def _rooms_with(C: np.ndarray, rooms) -> str:
+    """Names of the rooms that hold at least a fifth of the cameras."""
+    from .walls.planes import in_polygon
+    return " + ".join(r.name or r.id for r in rooms if in_polygon(C[:, 0], C[:, 1], r.floor, 0.1).mean() >= 0.2)
+
+
 def room_hint(C: np.ndarray, R_wc: np.ndarray, X: np.ndarray, plan, ids: list[str], *, h_cam: float = 1.4,
               track_len: np.ndarray | None = None, level: bool = True, scale: float | None = None,
-              band=(0.4, 1.9), tol: float = 0.15, door_bonus: float = 0.15,
+              size_free: bool = False, band=(0.4, 1.9), tol: float = 0.15, door_bonus: float = 0.15,
               corridor_bonus: float = 0.3, corridor_ids: list[str] | None = None) -> tuple[np.ndarray | None, dict]:
     """Model-coordinate camera centers C (N,3, capture order), R_wc (N,3,3), points X (M,3)
     -> plan-coordinate 4x4 (similarity) and record.
     If scale is given, it is not measured from camera height (e.g. LingBot scale already known).
+    size_free: the size is a guess (assumed camera height), so the plan may change it (SIZES).
     If the room's doors are not in the floor plan (12-07 final_v2: all 4 rooms tied with their 180° candidates),
     candidates whose first/last 5% of cameras fall in a corridor (corridor_ids, else rooms whose name contains '복도'
     (Korean for "corridor") or whose id starts with 'corr') get corridor_bonus x (fraction of ends inside)
@@ -339,74 +512,59 @@ def room_hint(C: np.ndarray, R_wc: np.ndarray, X: np.ndarray, plan, ids: list[st
         wall = wall[np.random.default_rng(0).choice(len(wall), 20000, replace=False)]
     if len(wall) < 30:
         return None, {**rec, "applied": False, "reason": f"{len(wall)} wall-band points, orientation undetermined"}
-    th = manhattan_angle(wall)
-    edges = segs[:, 1] - segs[:, 0]
-    k = int(np.argmax(np.linalg.norm(edges, axis=1)))
-    phi = math.degrees(math.atan2(edges[k, 1], edges[k, 0])) % 90.0
     doors = [np.asarray(d.center[:2], float) for d in plan.doors if set(d.rooms) & set(ids)]
     from .walls.planes import in_polygon
     rooms = [r for r in plan.rooms if r.id in set(ids)]
     if corridor_ids is None:
-        corridor_ids = [r.id for r in plan.rooms if r.id not in set(ids)
-                        and ("복도" in (r.name or "") or "corridor" in (r.name or "").lower()
-                             or r.id.lower().startswith("corr") or room_aspect(r) >= 2.5)]  # "복도" = corridor (Korean plan data)
+        def corridor(r):                # "복도" = corridor (Korean plan data)
+            return ("복도" in (r.name or "") or "corridor" in (r.name or "").lower() or r.id.lower().startswith("corr")
+                    or room_aspect(r) >= 2.5)
+        # videos of a corridor do not start and end in another one: no bonus then
+        corridor_ids = [] if any(corridor(r) for r in rooms) else [r.id for r in plan.rooms if corridor(r)]
     corrs = [r for r in plan.rooms if r.id in set(corridor_ids) and r.id not in set(ids)]
-    cands = []
-    for q in range(4):
-        yaw = (phi - th) + 90.0 * q
-        c, sn = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
-        R2 = np.array([[c, -sn], [sn, c]])
-        W = wall @ R2.T
-        Cx = Cm[:, :2] @ R2.T
-        t = rc[0] - Cx.mean(0)
-        for _ in range(15):                        # refine translation only: to nearest wall segments (trimmed mean)
-            P = W + t
-            d = _seg_dist(P, segs)
-            m = d < max(0.5, float(np.percentile(d, 60)))
-            if m.sum() < 10:
-                break
-            dt = (_seg_nearest(P[m], segs) - P[m]).mean(0)
-            t = t + dt
-            if np.linalg.norm(dt) < 1e-3:
-                break
-        d = _seg_dist(W + t, segs)
-        fit = float((d < tol).mean())
-        Cp = Cx + t
-        inside = np.zeros(len(Cp), bool)
-        for r in rooms:
-            inside |= in_polygon(Cp[:, 0], Cp[:, 1], r.floor, 0.1)
-        out_frac = float(1 - inside.mean())
-        bonus = 0.0
+    k5 = max(1, len(Cm) // 20)
+
+    def ends(Cp):
+        return np.array([Cp[:k5].mean(0), Cp[-k5:].mean(0)])
+
+    def bonuses(Cp):
+        """(door bonus, whether the start and the end lie in a corridor, corridor bonus)"""
         if doors:
-            ends = np.array([Cp[: max(1, len(Cp) // 20)].mean(0), Cp[-max(1, len(Cp) // 20):].mean(0)])
-            dd = min(float(np.linalg.norm(e - dc)) for e in ends for dc in doors)
-            bonus = door_bonus * math.exp(-dd / 1.0)
-        cbonus, ends_in = 0.0, []
-        if not doors and corrs:
-            k5 = max(1, len(Cp) // 20)
-            for e in (Cp[:k5].mean(0), Cp[-k5:].mean(0)):
-                ends_in.append(any(in_polygon(np.array([e[0]]), np.array([e[1]]), r.floor, 0.3)[0] for r in corrs))
-            cbonus = corridor_bonus * float(np.mean(ends_in))
-        cands.append({"yaw_deg": round(yaw % 360.0, 2), "fit": round(fit, 4), "cameras_outside": round(out_frac, 4),
-                      "door_bonus": round(bonus, 4), "corridor_ends": ends_in, "corridor_bonus": round(cbonus, 4),
-                      "score": round(fit - out_frac + bonus + cbonus, 4),
-                      "shift": [round(float(v), 4) for v in t], "_R2": R2, "_t": t})
-    cands.sort(key=lambda x: -x["score"])
-    b = cands[0]
+            return door_bonus * math.exp(-min(float(np.linalg.norm(e - dc)) for e in ends(Cp) for dc in doors)), [], 0.0
+        inc = [any(in_polygon(e[:1], e[1:], r.floor, 0.3)[0] for r in corrs) for e in ends(Cp)] if corrs else []
+        return 0.0, inc, corridor_bonus * float(np.mean(inc)) if inc else 0.0
+
+    def bonus(cams):
+        d, _, c = bonuses(cams[0])
+        return d + c
+    found = plan_search([(Cm[:, :2], wall, list(ids))], plan, SIZES if size_free else (1.0,), tol=tol, bonus=bonus, size_cost=SIZE_COST)
+    at = [Cm[:, :2] @ f["A"].T + f["t"] for f in found]
+    where = [_rooms_with(Cp, rooms) for Cp in at]
+    cands = []
+    for f, Cp, w in zip(found[:4], at, where):
+        d, inc, c = bonuses(Cp)
+        cands.append({"yaw_deg": round(f["yaw"], 2), "rooms": w, "size": round(f["size"], 3), "fit": round(f["fit"], 4),
+                      "cameras_outside": round(1 - f["inside"][0], 4), "door_bonus": round(d, 4), "corridor_ends": inc,
+                      "corridor_bonus": round(c, 4), "score": round(f["score"], 4),
+                      "shift": [round(float(v), 4) for v in f["t"]]})
+    b = found[0]
+    s *= b["size"]
     M = np.eye(4)
-    R3 = np.eye(3)
-    R3[:2, :2] = b["_R2"]
+    R3 = rot_z(b["yaw"])[:3, :3]
     M[:3, :3] = s * R3 @ Q
-    M[:3, 3] = np.r_[b["_t"], 0.0] + R3 @ np.array([0, 0, -floor * s]) + [0, 0, fz]
-    second = cands[1]
-    rec.update(applied=True, wall_points=int(len(wall)), model_wall_deg=round(th, 2), room_edge_deg=round(phi, 2),
-               yaw_deg=b["yaw_deg"], fit=b["fit"], cameras_outside=b["cameras_outside"],
-               ambiguous=bool(second["score"] >= b["score"] - 0.05),
-               candidates=[{k: v for k, v in c.items() if not k.startswith("_")} for c in cands])
+    M[:3, 3] = np.r_[b["t"], 0.0] + [0, 0, fz - floor * s]
+    other = rivals(found, where)
+    if b["fit"] < POOR_FIT:
+        rec["poor_fit"] = True
+    rec.update(applied=True, scale=round(s, 5), wall_points=int(len(wall)), yaw_deg=cands[0]["yaw_deg"], fit=cands[0]["fit"],
+               cameras_outside=cands[0]["cameras_outside"], ambiguous=bool(other), other=other, candidates=cands)
+    if size_free:
+        rec["size_from_plan"] = round(b["size"], 3)
     return M, rec
 
 
-def room_hint_model(model, plan, ids, h_cam: float = 1.4, level: bool = True, scale: float | None = None):
+def room_hint_model(model, plan, ids, h_cam: float = 1.4, level: bool = True, scale: float | None = None,
+                    size_free: bool = False):
     """room_hint from a cmodel.Model."""
     ims = sorted(model.images.values(), key=lambda im: im.name)
     C = np.array([im.center for im in ims]).reshape(-1, 3)
@@ -414,91 +572,41 @@ def room_hint_model(model, plan, ids, h_cam: float = 1.4, level: bool = True, sc
     pts = list(model.points.values())
     X = np.array([p.xyz for p in pts]).reshape(-1, 3)
     tl = np.array([len(p.track) for p in pts]) if pts else None
-    return room_hint(C, R, X, plan, ids, h_cam=h_cam, track_len=tl, level=level, scale=scale)
+    return room_hint(C, R, X, plan, ids, h_cam=h_cam, track_len=tl, level=level, scale=scale, size_free=size_free)
 
 
 # ---------------------------------------------------------------- a group of sections joined by images -> plan
 GROUP_SCALES = (0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1.0, 1.05, 1.1, 1.15, 1.2, 1.3, 1.4, 1.5)
 
 
-def group_to_plan(parts: list[tuple[str, np.ndarray, np.ndarray, list[str]]], plan, *, scales=GROUP_SCALES,
-                  tol: float = 0.15, unclear: float = 0.05) -> tuple[np.ndarray | None, dict]:
+def group_to_plan(parts: list[tuple[str, np.ndarray, np.ndarray, list[str]]], plan, *, sizes=GROUP_SCALES,
+                  tol: float = 0.15) -> tuple[np.ndarray | None, dict]:
     """One similarity for sections whose relative placement is known from images. A room alone fits its polygon at 180
     degrees almost as well and says little about its size; several captured rooms at once leave one answer (12-23).
     parts: [(section, cameras (N, 3), points (M, 3), captured room ids)] in the common level frame (metres, floor z = 0).
     -> (4x4 frame -> plan, record). Score = points on plan walls - cameras outside their own captured rooms."""
-    from .walls.planes import in_polygon
     known = [(n, np.asarray(C, float)[:, :2], [r for r in plan.rooms if r.id in set(ids)]) for n, C, _, ids in parts if ids and len(C)]
     known = [k for k in known if k[2]]
     if not known:
         return None, {"applied": False, "reason": "no section with a captured room of the floor plan"}
-    segs = room_segments(plan, [r.id for r in plan.rooms])
-    rng = np.random.default_rng(0)
+    ids = {n: [r.id for r in rs] for n, _, rs in known}
     W = []
-    for _, _, X, _ in parts:
+    for n, C, X, _ in parts:
         X = np.asarray(X, float).reshape(-1, 3)
-        X = X[(X[:, 2] > 0.4) & (X[:, 2] < 1.9)][:, :2]
-        W.append(X[rng.choice(len(X), min(len(X), 1500), replace=False)])
-    W = np.concatenate(W)
-    if len(W) < 30:
-        return None, {"applied": False, "reason": f"{len(W)} wall-band points"}
-    src = np.array([C.mean(0) for _, C, _ in known])
-    dst = np.array([rooms_centroid(plan, [r.id for r in rs])[0] for _, _, rs in known])
-    e = segs[:, 1] - segs[:, 0]
-    k = int(np.argmax(np.linalg.norm(e, axis=1)))
-    base = math.degrees(math.atan2(e[k, 1], e[k, 0])) - manhattan_angle(W)
-    few = W[rng.choice(len(W), min(len(W), 1200), replace=False)]
-
-    def judge(A, t, P):
-        d = _seg_dist(P @ A.T + t, segs)
-        inside = [float(np.any([in_polygon(*(C @ A.T + t).T, r.floor, 0.1) for r in rs], axis=0).mean()) for _, C, rs in known]
-        return float((d < tol).mean()) - 1 + float(np.mean(inside)), float((d < tol).mean()), inside
-
-    def settle(yaw, s, t, P, free: bool):
-        """Pull the points onto the nearest walls: shift only, then (free) also yaw and size."""
-        for it in range(25):
-            A = s * rot_z(yaw)[:2, :2]
-            Q = P @ A.T + t
-            d = _seg_dist(Q, segs)
-            m = d < max(3 * tol, min(1.0, float(np.percentile(d, 60)))) * (1 if it < 12 else 0.6)
-            if m.sum() < 10:
-                break
-            N = _seg_nearest(Q[m], segs)
-            if free:
-                y1, s1, t1 = fit_2d(P[m], N, True)
-                if abs(s1 / s - 1) > 0.1 or abs((y1 - yaw + 180) % 360 - 180) > 6:
-                    break
-                yaw, s, t = y1, s1, t1
-            else:
-                dt = (N - Q[m]).mean(0)
-                t = t + dt
-                if np.linalg.norm(dt) < 1e-3:
-                    break
-        return yaw, s, t
-
-    cands = []
-    for q in range(4):
-        yaw = base + 90.0 * q
-        best = []
-        for s in scales:
-            A = s * rot_z(yaw)[:2, :2]
-            t = (dst - src @ A.T).mean(0)
-            y1, s1, t1 = settle(yaw, s, t, few, False)
-            best.append((judge(s1 * rot_z(y1)[:2, :2], t1, few)[0], y1, s1, t1))
-        best.sort(key=lambda b: -b[0])
-        fin = []
-        for _, y1, s1, t1 in best[:4]:
-            for free in (False, True):
-                y2, s2, t2 = settle(y1, s1, t1, W, free)
-                fin.append((*judge(s2 * rot_z(y2)[:2, :2], t2, W), y2, s2, t2))
-        cands.append(max(fin, key=lambda f: f[0]))
-    cands.sort(key=lambda c: -c[0])
-    sc, fit, inside, yaw, s, t = cands[0]
-    M = rot_z(yaw)
-    M[:3, :3] *= s
-    M[:3, 3] = [*t, float(np.mean([r.floor_z for _, _, rs in known for r in rs]))]
-    return M, {"applied": True, "sections": [p[0] for p in parts], "yaw_deg": round(yaw % 360, 2), "scale": round(float(s), 4),
-               "shift": [round(float(v), 3) for v in t], "fit": round(fit, 3), "score": round(sc, 3),
-               "in_room": {n: round(i, 3) for (n, _, _), i in zip(known, inside)},
-               "ambiguous": bool(cands[1][0] >= sc - unclear),
-               "other_yaws": [{"yaw_deg": round(c[3] % 360, 2), "score": round(c[0], 3)} for c in cands[1:]]}
+        W.append((np.asarray(C, float).reshape(-1, 3)[:, :2], X[(X[:, 2] > 0.4) & (X[:, 2] < 1.9)][:, :2], ids.get(n, [])))
+    if sum(len(X) for _, X, _ in W) < 30:
+        return None, {"applied": False, "reason": f"{sum(len(X) for _, X, _ in W)} wall-band points"}
+    found = plan_search(W, plan, sizes, tol=tol)
+    b = found[0]
+    M = np.eye(4)
+    M[:2, :2] = b["A"]
+    M[2, 2] = b["size"]
+    M[:3, 3] = [*b["t"], float(np.mean([r.floor_z for _, _, rs in known for r in rs]))]
+    every = list({r.id: r for _, _, rs in known for r in rs}.values())
+    cams = np.concatenate([C for _, C, _ in known])
+    other = rivals(found, [_rooms_with(cams @ f["A"].T + f["t"], every) for f in found])
+    return M, {"applied": True, "sections": [p[0] for p in parts], "yaw_deg": round(b["yaw"], 2), "scale": round(b["size"], 4),
+               "shift": [round(float(v), 3) for v in b["t"]], "fit": round(b["fit"], 3), "score": round(b["score"], 3),
+               "in_room": {n: round(i, 3) for (n, _, _), i in zip(known, b["inside"])},
+               "ambiguous": bool(other), "other": other,
+               "candidates": [{"yaw_deg": round(f["yaw"], 2), "score": round(f["score"], 3)} for f in found[1:4]]}

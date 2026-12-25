@@ -30,4 +30,4 @@ for n,way,rid in S:
     X=X+rng.normal(0,.06,X.shape)*NOISY; X=X if not NOISY else np.r_[X,np.c_[rng.uniform(X.min(0)-1,X.max(0)+1,(len(X)//2,3))]]
     parts.append((n,C@G[:3,:3].T+G[:3,3],X@G[:3,:3].T+G[:3,3],[rid],truth))
 import time; t=time.time(); M,rec=pl.group_to_plan([p[:4] for p in parts],plan)
-print(json.dumps(dict(seed=seed,rooms=len(R),doors=bool(withdoors),alone=[e for _,e in one],group=[round(err(M,p[1],p[4]),2) for p in parts],k=round(rec['scale']*np.cbrt(np.linalg.det(G[:3,:3])),3),amb=rec['ambiguous'],score=rec['score'],o=[o['score'] for o in rec['other_yaws']],fit=rec['fit'],sec=round(time.time()-t,1))),flush=True)
+print(json.dumps(dict(seed=seed,rooms=len(R),doors=bool(withdoors),alone=[e for _,e in one],group=[round(err(M,p[1],p[4]),2) for p in parts],k=round(rec['scale']*np.cbrt(np.linalg.det(G[:3,:3])),3),amb=rec['ambiguous'],score=rec['score'],o=[o['score'] for o in rec.get('other_yaws') or rec['candidates']],fit=rec['fit'],sec=round(time.time()-t,1))),flush=True)

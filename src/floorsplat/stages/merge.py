@@ -701,9 +701,10 @@ def rescale_rooms(names, on_plan, layout, plys, secmap, log=lambda m: None, k_li
 
 
 def room_hint_section(pr, sec, paths, plan, log=lambda m: None,
-                      h_cam: float | None = None) -> tuple[np.ndarray | None, dict]:
+                      h_cam: float | None = None, size_free: bool | None = None) -> tuple[np.ndarray | None, dict]:
     """Section without placement: if a captured room (manual) is set, place roughly with placement.room_hint
-    (refined by seam image alignment). h_cam: camera height in plan units (None = register.route_free_camera_height)."""
+    (refined by seam image alignment). h_cam: camera height in plan units (None = register.route_free_camera_height).
+    size_free: the plan may change the size (None = only when the camera height is the assumed one)."""
     from .. import placement, scope
     from ..colmap import model as cmodel
     try:
@@ -723,16 +724,34 @@ def room_hint_section(pr, sec, paths, plan, log=lambda m: None,
         return None, {"applied": False, "reason": "no registration model"}
     reg = schemas.read_json(paths.colmap / "register.json") if (paths.colmap / "register.json").exists() else {}
     h = float(h_cam) if h_cam else float(pr.cfg.register.route_free_camera_height)
-    M, rec = placement.room_hint_model(model, plan, ids, h_cam=h)
+    M, rec = placement.room_hint_model(model, plan, ids, h_cam=h, size_free=h_cam is None if size_free is None else size_free)
     rec["cam_height_used"] = round(h, 4)
     if M is not None:
         rec["register_mode"] = reg.get("mode")
         log(f"{sec.name}: rough placement in captured room {ids} (yaw {rec['yaw_deg']} deg, wall fit {rec['fit']:.0%}, "
-            f"scale x{rec['scale']}" + (", 180° flip similar, check seam alignment/manual position"
-                                        if rec.get("ambiguous") else "") + ")")
+            f"scale x{rec['scale']}" + (f", not certain: fits nearly as well {' or '.join(rec['other'])}"
+                                        if rec.get("ambiguous") else "") + (", poor fit" if rec.get("poor_fit") else "") + ")")
     else:
         log(f"{sec.name}: captured-room placement failed ({rec.get('reason')})")
     return M, rec
+
+
+def unsure_rooms(layout: dict) -> list[str]:
+    """Warnings for sections whose only evidence is their captured room, when it fits the plan in more than one way or badly."""
+    out = []
+    for n, e in layout.items():
+        rec = e.get("room_hint") or {}
+        if e.get("source") != "room_hint":
+            continue
+        why = []
+        if rec.get("ambiguous"):
+            why.append(f"it fits the plan nearly as well {' or '.join(rec['other'])}")
+        if rec.get("poor_fit"):
+            why.append(f"only {rec['fit']:.0%} of its wall points are on walls of the plan")
+        if why:
+            out.append(f"{n}: position in {', '.join(rec['rooms'])} not certain: {', and '.join(why)}. Check it with "
+                       "'Adjust position in the building', or draw its route (Route tool, start first) and run again")
+    return out
 
 
 def seam_args(cfg) -> tuple[list, list]:
@@ -847,28 +866,42 @@ def images_first(names: list[str], secmap: dict, layout: dict, plan, pr, notes: 
     hints = {n: layout[n] for n in group if n in layout}
     ids = {n: list((h.get("room_hint") or {}).get("rooms") or []) for n, h in hints.items()}
     cams = {n: auto_place._placed_cams(srcs[n]) for n in group}
+    pts = {n: _model_points(srcs[n]) for n in group} if not refs else {}
+
+    def fitted(ns):
+        return placement.group_to_plan([(n, *(P @ got[n]["matrix"][:3, :3].T + got[n]["matrix"][:3, 3] for P in (cams[n], pts[n])),
+                                         ids.get(n, [])) for n in ns], plan)
+
+    def outside(G1, ns):
+        return {n: why for n in ns if n in hints and (why := _seam_leaves_room(
+            n, cams[n] @ hints[n]["matrix"][:3, :3].T + hints[n]["matrix"][:3, 3], hints[n], G1 @ got[n]["matrix"], plan))}
     G, rec = np.eye(4), None
     for _ in range(len(group)):
         if not refs:
-            G, rec = placement.group_to_plan(
-                [(n, cams[n] @ got[n]["matrix"][:3, :3].T + got[n]["matrix"][:3, 3],
-                  _model_points(srcs[n]) @ got[n]["matrix"][:3, :3].T + got[n]["matrix"][:3, 3], ids.get(n, []))
-                 for n in group], plan)
+            G, rec = fitted(group)
             if G is None:
                 log(f"captured rooms: joined sections not placed on the plan ({rec.get('reason')})")
                 return
         # a section that images attached to a look-alike door ends up outside its captured room
-        out = {n: why for n in group if n in hints and (why := _seam_leaves_room(
-            n, cams[n] @ hints[n]["matrix"][:3, :3].T + hints[n]["matrix"][:3, 3], hints[n], G @ got[n]["matrix"], plan))}
-        out = {n: w for n, w in out.items() if n in joined}
+        out = outside(G, joined)
         if not out:
             break
-        # everything attached through it goes with it
-        drop = set(out)
-        while more := {n for n in group if got[n].get("ref") in drop} - drop:
-            drop |= more
+
+        def through(n):                     # everything attached through it goes with it
+            drop = {n}
+            while more := {m for m in group if got[m].get("ref") in drop} - drop:
+                drop |= more
+            return drop
+        def without(n):                     # (sections still outside, sections lost, fit) once n is taken out
+            rest = [m for m in group if m not in through(n)]
+            G1, r1 = fitted(rest)
+            return len(outside(G1, [m for m in rest if m in joined])) if G1 is not None else 99, len(through(n)), -r1.get("score", -9)
+        # one wrong section pulls the whole group off the plan, so right ones can end up outside their rooms too: take out
+        # only the one that sets the others right, and look again
+        bad = min(out, key=without) if len(out) > 1 and not refs else next(iter(out))
+        drop = through(bad)
         for n in sorted(drop):
-            why = out.get(n, f"attached through {got[n].get('ref')}, which was rejected")
+            why = out[n] if n == bad else f"attached through {got[n].get('ref')}, which was rejected"
             log(f"{n}: placement from images not used: {why}")
             hints.get(n, {})["images_first"] = {"applied": False, "reason": why}
         group = [n for n in group if n not in drop]
@@ -882,14 +915,14 @@ def images_first(names: list[str], secmap: dict, layout: dict, plan, pr, notes: 
         log(f"joined sections {group} placed on the plan together: yaw {rec['yaw_deg']} deg, scale x{rec['scale']}, "
             f"{rec['fit']:.0%} of wall points on plan walls")
         if rec["ambiguous"]:
-            notes.append(f"{', '.join(group)}: placed on the plan as one group, but another orientation fits almost as well. "
+            notes.append(f"{', '.join(group)}: placed on the plan as one group, but it fits nearly as well {' or '.join(rec['other'])}. "
                          "Check the position in the GUI")
         # rooms that images did not join: placed by captured room again, now with the camera height the joined group has
         if mc.room_hint_cam_height is None:
             h = pr.cfg.register.route_free_camera_height * rec["scale"]
             for n in loose:
                 if n not in group and n in layout:
-                    M, hrec = room_hint_section(pr, *secmap[n], plan, log, h_cam=h)
+                    M, hrec = room_hint_section(pr, *secmap[n], plan, log, h_cam=h, size_free=True)
                     if M is not None:
                         layout[n] = {**layout[n], "matrix": M, "room_hint": hrec}
     else:
@@ -2435,6 +2468,7 @@ class Merge(Stage):
                 layout[n]["matrix"] = layout[ref]["matrix"] @ S
                 if "+seamimg" not in layout[n]["source"]:
                     layout[n]["source"] += "+seamimg"
+        notes += unsure_rooms(layout)
         # old: crop outside scope rooms (merge.crop_to_scope, off by default)
         masks: dict[str, np.ndarray] = {}
         curtain = None

@@ -168,6 +168,8 @@ eval.json·stats.json 에 `lichtfeld_overrides` 기록. 비면(기본) 예전 �
 도면은 하나, 영상은 구간마다 하나라서 영상 하나가 방 하나·복도 하나만 찍을 수 있습니다. 구간마다 **찍은 방**을 정합니다.
 - 기본은 **자동**: 정합된 카메라가 들어 있는 방 (정합 전에는 동선 선이 지나는 방을 미리 보여 줌).
 - 직접 고르기: 구간 고르기 → 도구 `⋯` > **Captured rooms (S)**(찍은 방) → 방 클릭으로 넣기·빼기 (바로 `sections\<구간>\scope.json` 에 저장).
+  **"position in … not certain" 경고**: 그 구간이 도면에 거의 똑같이 맞는 다른 자리(180° 뒤집힘, 옆 복도 등)가 있거나 벽 점의 절반도 도면 벽에 안 맞는다는 뜻.
+  갈림길이 없는 곧은 복도는 영상만으로 앞뒤를 알 수 없음 → **Adjust position in the building** 으로 확인하거나, **Route (P)** 로 동선을 그리고(출발점부터, 곧은 복도면 점 2개) 다시 실행.
   채운 방 = 고른 범위, 점선 = 자동이면 고를 방. Properties 의 **Back to auto** 는 고른 범위를 지우고 자동으로 돌아감.
 - GUI 대신 `project.yaml` 에 적어도 됨: `- {name: corridor1, video: D:/capture/1.MP4, rooms: [corridor1]}`.
   두 곳에 다르게 적으면 오류 (한 곳만). project.yaml 에 적으면 GUI 로는 못 바꿈.
