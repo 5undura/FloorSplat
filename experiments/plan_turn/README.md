@@ -2,7 +2,7 @@
 
 **Result: on 160 made-up corridor sections with a poor plan, placement by captured room put 149 right instead of 59, and 1 wrong without a warning
 instead of 63. On five real sections (SlugTrails) it did not place more right (1, before 2), but every wrong one now has a warning (before, none of
-the 3).**
+the 3); one of those warnings comes from a limit added after seeing these sections.**
 
 ## What was wrong
 On SlugTrails (`../slugtrails`) 12 of 14 sections were wrong on the plan, 8 without a warning. `placement.room_hint` tried 4 turns, each from one start (middle of the
@@ -19,7 +19,8 @@ the wall points are on plan walls. Joined groups (`group_to_plan`) use the same 
 ## Made-up floors
 `simulate.py`: a long corridor with 2 to 4 side corridors, sometimes closed to a ring. Straight = one corridor, corner = two, part = two captured but
 only one registered. Size guess 0.8 to 1.1 of the true size; plan off by up to 5% per axis, a third of the wall without points, recesses the plan does not
-have, a third of the points stray. Limits were set on floors 0 to 139, the table is floors 200 to 239. Right = within 2 m and 10 degrees.
+have, a third of the points stray. The table is floors 200 to 239. They are not fully fresh: 139 of these
+sections had been run once before the last two changes (see SlugTrails below). Right = within 2 m and 10 degrees.
 
 | 160 sections | Right, no warning | Right, warned | Wrong, warned | Wrong, no warning |
 |---|---|---|---|---|
@@ -43,6 +44,10 @@ have, a third of the points stray. Limits were set on floors 0 to 139, the table
 | d (two, one registered) | 20.0 m, 90 degrees | no | 5.7 m, 180 degrees | yes |
 | f (lobby) | 4.3 m, 180 degrees | no | 5.7 m | yes, poor fit |
 | h (two, one registered) | 15.0 m, 90 degrees | no | 6.7 m, 90 degrees | yes |
+
+**The poor-fit warning and the size cost (`POOR_FIT`, `SIZE_COST`) were added after a first run on these sections.** In that run f was wrong without a warning (5.8 m) and the sizes were
+0.68 to 1.02 of the true size; a was 0.2 m, h 2.5 m. So the warning on f is not independent evidence. On the made-up floors the poor-fit limit of 0.5 never came up: right sections had 0.54 or
+more, but wrong ones 0.56 or more, so it raises no false alarm there and catches nothing there either.
 
 **Why it stays wrong there**: laid on the reference, only 7% (b), 16% (f), 41% (d) and 45% (a) of the wall points are within 15 cm of a wall of this plan, and d, f and h
 walked about 10 m of their corridors. Plain boxes do not show the doors, recesses and lobby walls that the camera saw, so the plan cannot decide it. The size also drifts there (0.81 to 1.01 of the true size).

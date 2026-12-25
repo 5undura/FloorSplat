@@ -38,8 +38,8 @@ listed under "Upgrading" in that release.
   corridor sections with a poor plan 149 came out right instead of 59 (experiments/plan_turn). About 1 to 4 s per section.
 - merge warns when a section fits the plan nearly as well elsewhere, and names where ("turned 180 degrees", "in corridor2"), or when less than
   half of its wall points are on walls of the plan. Before, only the log said so, and never when it lay along the wrong corridor. Of the
-  made-up sections 1 was wrong without a warning, before 63. On a real public floor nothing was wrong without a warning, but
-  only 1 of 5 sections was right: where a plan of plain boxes does not show the real walls, the position still has to be set by hand.
+  made-up sections 1 was wrong without a warning, before 63. On a real public floor nothing was wrong without a warning (the
+  poor-fit limit was added after seeing that floor), but only 1 of 5 sections was right: where a plan of plain boxes does not show the real walls, the position still has to be set by hand.
 - When several sections joined by images do not fit their captured rooms, only the one that pulls the others off is taken out, not all.
 
 ### Changed: less computing in FloorSplat's own code (same results)

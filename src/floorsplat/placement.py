@@ -293,7 +293,7 @@ def room_segments(plan, ids) -> np.ndarray:
 UNCLEAR = 0.05          # another placement within this score of the best one: not certain (experiments/plan_turn)
 SIZES = (0.75, 0.8, 0.85, 0.9, 0.95, 1.0, 1.05, 1.1, 1.15, 1.2, 1.25, 1.3, 1.35)     # when the size is a guess
 SIZE_COST = 0.2         # score lost per e-fold away from the guessed size of a section alone
-POOR_FIT = 0.5          # fewer wall points on plan walls than this: not certain (right ones in experiments/plan_turn had 0.53 or more)
+POOR_FIT = 0.5          # fewer wall points on plan walls than this: not certain (added after SlugTrails E2_2 f; right ones in experiments/plan_turn had 0.54 or more)
 STEP = 0.3              # m between the positions tried first
 
 
