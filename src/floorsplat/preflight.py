@@ -4,7 +4,8 @@ Rates are from the 5th scan on an RTX 5090 (5 sections, 7,192 4K images; docs/TE
 guide. Disk for images is scaled by frame megapixels (1080p ~1/4 of 4K); splat files and the feature database are not
 (as many splats and features whatever the frame size, 12-23). Training time is scaled by a rough GPU class factor (gpu_factor). COLMAP registration grows faster than linearly with image count: below 1,000 images
 per section it is scaled by (n / 1,000)^2 (12-16 PC check: 236 / 300 images took 7 / 9 min, the linear rate said 50 /
-63 min). Disk rates were checked against final_v3 the same day (4K).
+63 min), and so is link (12-24, two phone clips of 497 images together, 4-core cloud CPU: 16 min, the linear rate said 33).
+Disk rates were checked against final_v3 the same day (4K).
 """
 from __future__ import annotations
 
@@ -29,6 +30,10 @@ RATES = {
     "link_keep": (1.1, 6.5),
     "joint": (0.07, 1.2),            # 26 min / ~9 GB for 7,200 images on a 5090
 }
+KEPT = 1 / 3                         # extract keeps 0.22 to 0.32 of a video's frames (24 clips of 11 to 71 s, 30 and 60 fps, min_diff 4)
+# merge without a floor plan matches the images of two sections, up to two searches each (h per section after the first).
+# 4-core cloud CPU: 3.4 min when the first search joins them, 10 to 20 min when both run
+PLACE_H = 0.1
 MARGIN = 1.15                        # ask for 15% more than the estimate
 REF_MP = 3840 * 2160 / 1e6           # rates were measured on 4K frames
 PIX_MAX = 8.0                         # time scale cap for very large frames (48 MP photos = 5.8 x 4K)
@@ -109,7 +114,7 @@ def video_frames(video: str, root: Path) -> int | None:
 
 
 def section_images(sec, paths, max_frames: int, root: Path = Path("."), max_photos: int = 0) -> int:
-    """Frames on disk if extracted, else min(video frames, extract limit), else the limit (1,100 by default)."""
+    """Frames on disk if extracted, else min(what extract keeps of the video, its limit), else the limit (1,100 by default)."""
     limit = max_frames or 1100
     try:
         n = sum(1 for f in paths.frames.iterdir() if f.suffix.lower() in (".jpg", ".jpeg", ".png"))
@@ -139,7 +144,7 @@ def section_images(sec, paths, max_frames: int, root: Path = Path("."), max_phot
             return limit
         return min(n, max_photos) if max_photos else n       # all photos are kept by default (not max_frames)
     vf = video_frames(getattr(sec, "video", "") or "", root)
-    return min(vf, limit) if vf else limit
+    return min(max(1, round(vf * KEPT)), limit) if vf else limit
 
 
 def free_gb(path: Path) -> float | None:
@@ -150,6 +155,17 @@ def free_gb(path: Path) -> float | None:
         return shutil.disk_usage(p).free / GB
     except OSError:
         return None
+
+
+def hours_text(h: float) -> str:
+    """'4 min' or '2.5 h' ('0.0 h' said nothing about a short stage)."""
+    return f"{h:.1f} h" if h >= 1 else f"{max(1, round(60 * h))} min"
+
+
+def _placed_by_images(project) -> bool:
+    """First merge of sections without a floor plan: it looks for the same place in their images."""
+    cfg = getattr(project.cfg, "merge", None)
+    return bool(getattr(cfg, "auto_place", False)) and not project.has_space and not project.layout_json.exists()
 
 
 def estimate(project, todo: list[tuple[str, str]]) -> Estimate:
@@ -186,7 +202,7 @@ def estimate(project, todo: list[tuple[str, str]]) -> Estimate:
         if st == "joint" and getattr(cfg.joint, "holdout_frac", 0) > 0:
             h, g = 2 * h, 2 * g
         acc = per.setdefault(st, [0.0, 0.0])
-        if key.startswith("register") and sec != "*" and n < 1000:
+        if key.startswith(("register", "link")) and n < 1000:
             h *= n / 1000                     # superlinear below 1,000 images (module docstring)
         if st in GPU_STAGES:
             h *= gf
@@ -194,10 +210,12 @@ def estimate(project, todo: list[tuple[str, str]]) -> Estimate:
         g *= 1 - share + share * pix.get(sec, 1.0)
         acc[0] += max(0.0, h * n / 1000)      # never a negative estimate ("~-0.0 h")
         acc[1] += max(0.0, g * n / 1000)
+        if st == "merge" and _placed_by_images(project):
+            acc[0] += PLACE_H * (len(imgs) - 1)
     for st, (h, g) in per.items():
         e.hours += h
         e.gb += g
-        e.lines.append(f"  {st:9} ~{h:5.1f} h  ~{g:5.1f} GB")
+        e.lines.append(f"  {st:9} ~{hours_text(h):>6}  ~{g:5.1f} GB")
     e.free_gb = free_gb(project.root)
     return e
 
@@ -205,7 +223,7 @@ def estimate(project, todo: list[tuple[str, str]]) -> Estimate:
 def report(e: Estimate, out=print, forced: bool = False) -> None:
     if not e.lines:
         return
-    out(f"rough estimate ({e.note}): ~{e.hours:.1f} h, ~{e.gb:.0f} GB new files")
+    out(f"rough estimate ({e.note}): ~{hours_text(e.hours)}, ~{e.gb:.0f} GB new files")
     for ln in e.lines:
         out(ln)
     if e.free_gb is not None:

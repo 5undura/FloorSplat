@@ -16,5 +16,11 @@ def test_link_scales_with_frames():
     assert ws.stage_minutes(_proj(), "link", 2 * ws.REF_IMAGES) == full
 
 
+def test_short_clip():
+    """246 frames registered in 19 min (4-core cloud CPU, 12-24)."""
+    lo, hi = ws.stage_minutes(_proj(), "register", 246)
+    assert lo < 19 < hi < 30
+
+
 def test_train_does_not_scale():
     assert ws.stage_minutes(_proj(), "train", 40) == ws.STAGE_MINUTES["train"]

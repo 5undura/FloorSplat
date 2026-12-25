@@ -260,12 +260,18 @@ def truncated_note(total: int, header: int) -> str | None:
     return None
 
 
-def min_diff_note(a) -> str:
-    """Under 800 frames: suggest a lower extract.min_diff than the one in use (review 12-17: always said 'e.g. 4',
-    which is the default)."""
+FEW_PER_S = 5.0        # kept frames per second of video: 24 clips had 6.6 to 15.8
+
+
+def few_frames_note(a, kept: int, seconds: float) -> str | None:
+    """Few frames for the length of the video (a short clip has few anyway): suggest a lower extract.min_diff than the one
+    in use (review 12-17: always said 'e.g. 4', which is the default)."""
+    if kept >= 800 or kept >= FEW_PER_S * seconds:
+        return None
     lower = max(1, int(a.min_diff) // 2)
-    return (f"note: under 800 frames. If registration breaks, lower extract.min_diff (now {a.min_diff}, e.g. {lower})"
-            if lower < a.min_diff else "note: under 800 frames")
+    return (f"note: only {kept} frames kept from {seconds:.0f} s of video."
+            + (f" If registration breaks, lower extract.min_diff (now {a.min_diff:g}, e.g. {lower}) in project.yaml, then "
+               "--rerun extract" if lower < a.min_diff else ""))
 
 
 def _scan(video: str, a: PickArgs, log: Callable[[str], None], on_keep) -> dict:
@@ -428,8 +434,8 @@ def pick_frames(video: str, out_dir: Path, a: PickArgs,
         log(f"done: {r['kept']} frames (forced to fill gaps {r['forced']}), {time.time() - t_start:.0f}s")
         if r["kept"] > 3000:
             log("warning: over 3000 frames -> slow registration. Set extract.max_frames (e.g. 1100)")
-        elif r["kept"] < 800:
-            log(min_diff_note(a))
+        elif few := few_frames_note(a, r["kept"], r["total"] / r["fps"]):
+            log(few)
         return {"version": schemas.VERSION, "video": str(video), "fps": r["fps"], "total_frames": r["total"], "header_frames": r["header"],
                 "count": r["kept"], "forced": r["forced"], **_time_fields(r, wst["names"]), "args": asdict(a)}
 
@@ -462,8 +468,8 @@ def pick_frames(video: str, out_dir: Path, a: PickArgs,
     n = _save_selected(video, out_dir, a, keep, log, saved)
     forced_kept = info["forced_kept"]
     log(f"done: {n} frames (forced to fill gaps {forced_kept}), {time.time() - t_start:.0f}s")
-    if n < 800:
-        log(min_diff_note(a))
+    if few := few_frames_note(a, n, r["total"] / fps):
+        log(few)
     thin = dict(info)
     thin["read_seconds"] = round(r["seconds"], 1)
     return {"version": schemas.VERSION, "video": str(video), "fps": fps, "total_frames": r["total"], "header_frames": r["header"],
@@ -729,7 +735,7 @@ class Extract(Stage):
 
     def stale_settings(self, ctx: StageContext) -> str | None:
         """The section's video / photo folder is not the one the frames came from (review 12-17), or the frame pick
-        settings (extract.min_diff, sharp_ratio) changed since (min_diff_note tells the user to change min_diff)."""
+        settings (extract.min_diff, sharp_ratio) changed since (few_frames_note tells the user to change min_diff)."""
         try:
             d = schemas.read_json(ctx.paths.frames_done) or {}
         except Exception:  # noqa: BLE001

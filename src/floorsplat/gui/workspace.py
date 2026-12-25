@@ -758,11 +758,15 @@ def stage_minutes(project, stage: str, images: int | None = None) -> tuple[float
         lo, hi = STAGE_MINUTES.get(stage, (1, 10))
     if images and stage in ("extract", "register", "diagnose"):
         f = min(3.0, max(0.01, images / REF_IMAGES))
+        if stage == "register" and f < 1:             # grows faster than the image count, as in preflight.py
+            f = max(0.01, f * f)
         lo, hi = lo * f, hi * f
     elif images and stage in ("link", "joint"):
         # whole-building stages: images = all sections' frames; measured on ~2 sections of REF_IMAGES (newcomer
         # test 12-19: two clips of 8 s and 6 s were quoted 2.7 h~14 h)
         f = min(3.0, max(0.02, images / (2 * REF_IMAGES)))
+        if stage == "link" and f < 1:                 # 497 images: 16 min (4-core cloud CPU, 12-24)
+            f = max(0.02, f * f)
         lo, hi = lo * f, hi * f
     return lo, hi
 

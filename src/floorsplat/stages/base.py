@@ -335,6 +335,18 @@ def run_all(project: Project, only_section: str | None = None, until: str | None
     ok_all = True
     last_log: list[Callable[[str], None]] = [file_logger(project.logs / "run.log", echo)]
 
+    finished: dict[str, list[str]] = {}        # section -> its stages that were already done
+
+    def say_finished() -> None:
+        """One line for all of them (a second run of two sections printed 16)."""
+        if finished:
+            now = getattr(echo, "section", None)
+            say_section(None)
+            file_logger(project.logs / "run.log", echo)("already done: " + "; ".join(
+                f"{n} ({', '.join(done)})" for n, done in finished.items()))
+            finished.clear()
+            say_section(now)
+
     def say_section(name: str | None) -> None:
         if hasattr(echo, "section"):         # cli.progress_echo
             echo.section = name
@@ -362,8 +374,9 @@ def run_all(project: Project, only_section: str | None = None, until: str | None
             return None
         ctx.rerun = names.index(st.name) >= first_rerun
         if not ctx.rerun and st.is_done(ctx):
-            if st.scope == "section":
-                ctx.log(f"{st.name}: already done (skipped)")
+            if st.scope == "section":           # in the stage's own log too: its last line says whether it failed (runlog)
+                file_logger(project.logs / f"{ctx.section.name}_{st.name}.log", None)(f"{st.name}: already done (skipped)")
+                finished.setdefault(ctx.section.name, []).append(st.name)
             why = st.stale_settings(ctx)
             if why:
                 ctx.log(f"warning: {st.name} settings changed since it ran ({why}); the old result is used. "
@@ -378,8 +391,8 @@ def run_all(project: Project, only_section: str | None = None, until: str | None
                 except PrevMoveError as e:
                     ctx.log(failure_line(st.name, str(e)))
                     return StageResult(False, str(e))
-        if st.scope == "section":
-            ctx.log(f"{st.name}: start")      # parsed by cli.progress_echo, gui/server.py, gui/workspace.py, app.js
+        say_finished()
+        ctx.log(f"{st.name}: start")      # parsed by cli.progress_echo, gui/server.py, gui/workspace.py, app.js
         try:
             res = st.run(ctx)
         except NotImplementedError:
@@ -429,6 +442,7 @@ def run_all(project: Project, only_section: str | None = None, until: str | None
                         ok_all &= res.ok
                         if not res.ok:
                             failed.add(st.name)
+            say_finished()
     except Cancelled:
         last_log[0]("cancelled: stopped by user (remaining stages continue on the next run)")
         return False

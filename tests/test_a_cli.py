@@ -34,6 +34,56 @@ def test_progress_echo():
     assert lines[0].startswith("[1/3 +00:00:0") and lines[2].startswith("[2/3 ")
 
 
+def test_finished_stages_take_one_line_and_building_stages_count(tmp_path, monkeypatch):
+    """Phone test 12-25: 16 lines 'already done (skipped)', then merge, link and joint all under [0/4]."""
+    import json
+    from floorsplat.stages import base
+    root = make_project(tmp_path / "p", extra_yaml=f"  - name: s2\n    video: {(tmp_path / 'v2.mp4').as_posix()}\n")
+    f2 = root / "sections" / "s2" / "frames"
+    f2.mkdir(parents=True)
+    (f2 / "f_00001_000000.jpg").write_bytes(b"jpg")
+    (f2 / "done.json").write_text(json.dumps({"version": 1, "fps": 10.0, "count": 1}))
+
+    class Building(base.Stage):
+        name, scope = "merge", "project"
+
+        def is_done(self, ctx):
+            return False
+
+        def run(self, ctx):
+            return base.StageResult(True, "fine")
+    extract = base.all_stages()[0]
+    monkeypatch.setattr(base, "all_stages", lambda: [extract, Building()])
+    lines = []
+    assert base.run_all(cli.Project(root), echo=cli.progress_echo(1, lines.append))
+    assert [ln.split("] ", 1)[1] for ln in lines] == ["already done: s1 (extract); s2 (extract)", "merge: start", "merge: done fine"]
+    assert lines[0].startswith("[0/1") and " s2]" not in lines[0] and lines[1].startswith("[1/1")
+    assert "extract: already done (skipped)" in (root / "logs" / "s1_extract.log").read_text()      # clears an old failure
+
+
+def test_result_names_a_failure_qa_found_earlier(tmp_path, capsys, monkeypatch):
+    """Nothing left to run, so qa is not repeated: 'result: ok' alone hid what it had found."""
+    import json
+    from floorsplat.stages import qa
+    root = make_project(tmp_path / "p")
+    p = cli.Project(root)
+    p.final_ply().parent.mkdir(parents=True, exist_ok=True)
+    p.final_ply().write_bytes(b"ply")
+    p.qa_json.write_text(json.dumps({"ok": False, "gates": {"placement": False}, "warnings": []}))
+    import os
+    import time
+    os.utime(p.qa_json, (time.time() - 60,) * 2)
+    os.utime(p.final_ply(), (time.time() - 90,) * 2)
+    monkeypatch.setattr(cli, "run_all", lambda *a, **k: True)
+    monkeypatch.setattr(cli, "cmd_status", lambda a: 0)
+    monkeypatch.setattr(cli, "_todo", lambda *a: [])
+    for state, want in (("current", True), ("stale", False)):
+        monkeypatch.setattr(qa, "qa_state", lambda pr, state=state: {"state": state})
+        assert cli.main(["run", str(root)]) == 0
+        line = next(ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("result:"))
+        assert ("ok - qa (from an earlier run): 1 check failed (placement)" in line) == want, line
+
+
 def test_building_stages_are_named_in_the_list(tmp_path, capsys, monkeypatch):
     root = make_project(tmp_path / "p")
     monkeypatch.setattr(cli, "_todo", lambda *a: [("*", "merge")])
@@ -43,6 +93,7 @@ def test_building_stages_are_named_in_the_list(tmp_path, capsys, monkeypatch):
 
 def test_progress_lines_name_the_section(tmp_path):
     root = make_project(tmp_path / "p")
+    (root / "sections" / "s1" / "frames" / "done.json").unlink()          # extract runs (and fails: no video)
     lines = []
     cli.run_all(cli.Project(root), until="extract", echo=cli.progress_echo(1, lines.append))
     assert any(" s1] extract: " in ln for ln in lines), lines
@@ -130,7 +181,7 @@ def test_result_line_mentions_failed_qa_gates(tmp_path):
     ply.write_bytes(b"ply")
     p.qa_json.write_text(json.dumps({"gates": {"health": True, "registration": False}, "warnings": ["a", "b"]}))
     note = cli._qa_note(p)
-    assert "1 gate failed (registration)" in note and "2 warnings" in note
+    assert "1 check failed (registration)" in note and "2 warnings" in note
     p.qa_json.write_text(json.dumps({"gates": {"health": True}, "warnings": []}))
     assert cli._qa_note(p) == ""
     import os

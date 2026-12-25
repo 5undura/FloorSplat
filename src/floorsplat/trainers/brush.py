@@ -62,7 +62,7 @@ class Brush(TrainerAdapter):
 
     def presets(self) -> dict[str, Preset]:
         return {
-            "default": Preset(1920, 3_000_000, 2, 30_000, note="baseline (corridor 1: 25.75 / semi-transparent 86.9%, 36 min)"),
+            "default": Preset(1920, 3_000_000, 2, 30_000, note="the settings tested on corridor 1 (there: 36 min, PSNR 25.75, semi-transparent 86.9%)"),
             "fast": Preset(1920, 1_000_000, 2, 5_000, note="pipeline check"),
         }
 

@@ -675,7 +675,7 @@ def _check_run_args(p: Project, a) -> None:
 
 
 def _qa_note(p: Project, since: float = 0.0) -> str:
-    """', qa: N gates failed (...), M warnings -> qa.json' when the stages ran but qa found problems (P19 review: qa
+    """' - qa: N checks failed (...), M warnings -> qa.json' when the stages ran but qa found problems (P19 review: qa
     ok false while run printed only 'result: ok'). Empty when qa did not run or everything passed."""
     ply = p.final_ply()
     try:
@@ -689,7 +689,7 @@ def _qa_note(p: Project, since: float = 0.0) -> str:
     nw = len(q.get("warnings") or [])
     if not bad and not nw:
         return ""
-    parts = (([f"{len(bad)} gate{'s' if len(bad) > 1 else ''} failed ({', '.join(bad)})"] if bad else [])
+    parts = (([f"{len(bad)} check{'s' if len(bad) > 1 else ''} failed ({', '.join(bad)})"] if bad else [])
              + ([f"{nw} warning{'s' if nw > 1 else ''}"] if nw else []))
     return f" - qa: {', '.join(parts)} -> {p.qa_json}"
 
@@ -760,7 +760,12 @@ def cmd_run(a) -> int:
     ok = run_all(p, only_section=a.section, until=a.until, echo=progress_echo(len(todo)), rerun=getattr(a, "rerun", None))
     print()
     cmd_status(a)
-    print("result:", ("ok" if ok else failed_summary(p, since=t_run - 1)) + _qa_note(p, since=t_run))
+    note = _qa_note(p, since=t_run)
+    if ok and not note:              # everything was done already, so qa did not run again: its verdict still counts
+        from .stages.qa import qa_state
+        if qa_state(p)["state"] == "current":
+            note = _qa_note(p).replace(" - qa: ", " - qa (from an earlier run): ")
+    print("result:", ("ok" if ok else failed_summary(p, since=t_run - 1)) + note)
     final = p.final_ply()        # one section: merged/building.ply (link/joint run only with 2+ sections)
     if final.exists():
         print("final PLY:", final)

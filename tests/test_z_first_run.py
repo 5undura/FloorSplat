@@ -84,12 +84,14 @@ def test_preflight_counts_all_photos(tmp_path):
     assert preflight.section_images(sec, paths, 1100, tmp_path, max_photos=200) == 200
 
 
-def test_min_diff_note_suggests_a_lower_value():
+def test_few_frames_note_suggests_a_lower_value():
     from types import SimpleNamespace
-    from floorsplat.stages.extract import min_diff_note
-    assert "now 8, e.g. 4" in min_diff_note(SimpleNamespace(min_diff=8))
-    assert "now 4, e.g. 2" in min_diff_note(SimpleNamespace(min_diff=4))
-    assert min_diff_note(SimpleNamespace(min_diff=1)) == "note: under 800 frames"
+    from floorsplat.stages.extract import few_frames_note
+    def note(d, n=100, s=60):
+        return few_frames_note(SimpleNamespace(min_diff=d), n, s)
+    assert "now 8, e.g. 4" in note(8) and "now 4, e.g. 2" in note(4.0)
+    assert note(1) == "note: only 100 frames kept from 60 s of video."
+    assert note(4, 246, 30) is None and note(4, 900, 600) is None      # a short clip (phone test 12-24); enough frames
 
 
 def test_gui_on_a_busy_port_does_not_open_a_browser(tmp_path, monkeypatch, capsys):

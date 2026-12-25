@@ -189,7 +189,7 @@ def test_status_ends_with_qa_line_and_report_path(tmp_path, capsys):
     root = _proj(tmp_path)
     p = _qa(root, logit=-3.0)
     lines = cli.qa_status_lines(p)
-    assert lines[0].startswith("qa: 1 gate failed (translucent)")
+    assert lines[0].startswith("qa: 1 check failed (translucent)")
     assert any("failed: Solid surfaces (translucent): 100.0%, needs at most 92%." in x for x in lines)
     assert not any("report:" in x for x in lines)
     from floorsplat.stages.report import write_report

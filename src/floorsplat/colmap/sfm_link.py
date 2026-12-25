@@ -1008,7 +1008,10 @@ def _align_one(n, order, cur, C, S, P0, start, opts, work, col, write_init, matc
         rec["M"] = with_mate(n, mine, C["unreached"], cur, start).tolist()
         rec["weak"] = True
     rec["vs_start"] = compare(np.array(rec["M"]), start[n])
-    log(f"{n} init: {rec.get('used', 'start (weak)')} {json.dumps(rec.get('fit'))} vs start {rec['vs_start']}")
+    v = rec["vs_start"]
+    log(f"{n}: " + (f"placed by its images ({rec['used'].replace('_', ' ')})" if "used" in rec else
+                    "not placed by its images, it keeps merge's place (or follows the section it is joined to)")
+        + f"; moved {float(np.hypot(*v['dxy'])):.2f} m, turned {abs(v['yaw_deg']):.1f} deg, size x{v['scale']:.3f}")
     return rec
 
 

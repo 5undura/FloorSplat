@@ -77,6 +77,9 @@ def test_estimate_counts_section_and_project_stages(tmp_path, monkeypatch):
     assert abs(e.hours - h) < 1e-6
     assert abs(e.gb - (5.5 * 1.5 + 4.5 * 1.5 + 1.2 * 1.5)) < 1e-6
     assert e.free_gb is not None and any(ln.strip().startswith("link") for ln in e.lines)
+    small = preflight.estimate(_proj(tmp_path / "c", [246, 251]), [("*", "link")])
+    assert abs(small.hours * 60 - 16) < 1                      # measured on these two clips, 12-24
+    assert "min" in small.lines[0] and preflight.hours_text(0) == "1 min" and preflight.hours_text(8.04) == "8.0 h"
     ext = preflight.estimate(_proj(tmp_path / "b", [1000], mode="external"), [("s0", "register")])
     assert abs(ext.hours - 1.0) < 1e-6
 
@@ -114,7 +117,7 @@ def test_unextracted_section_uses_video_length(tmp_path):
         w.write(np.zeros((24, 32, 3), np.uint8))
     w.release()
     paths = SimpleNamespace(frames=tmp_path / "none")
-    assert preflight.section_images(_Sec("a", "v.mp4"), paths, 1100, tmp_path) == 25
+    assert preflight.section_images(_Sec("a", "v.mp4"), paths, 1100, tmp_path) == 8       # extract keeps about a third
     assert preflight.section_images(_Sec("a", "missing.mp4"), paths, 1100, tmp_path) == 1100
 
 
