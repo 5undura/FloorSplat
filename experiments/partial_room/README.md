@@ -1,0 +1,84 @@
+# The part of a video that registration leaves out (2026-12-25, CPU only)
+
+**Result: it can mostly be brought back without filming again and without a floor plan. In 7 of 11 split sections
+20 to 255 missing images came back, all within 0.81 m of the reference. The four others were left as they were: in one the rest would have
+landed on the wrong place, in three the largest model was wrong itself. It is on by default (`register.gather_parts`).**
+
+## The problem
+In a run on phone clips, a room (ADVIO 13e, 24 s) kept only 260 of 370 images; the end was missing. COLMAP had not lost it: it had made
+several models of the video and register uses the largest. This is common: 11 of the sections registered for these experiments had 10 or more
+images outside the largest model.
+
+## Why a video splits
+Nearly always a fast turn or something close to the camera. `extract` drops the blurred frames there, so the next kept one can be half a second
+later. In 13e the models shared 20 images, but not one match joined the remaining ones near the break. What helps differs:
+
+| Section | Largest model | COLMAP goes on with lower limits | More frames at the breaks | Both |
+|---|---|---|---|---|
+| E2_2 d (221 images) | 132 | 177 | 132 | **221** |
+| E2_2 h (272) | 104 | 104 | 112 | **124** |
+| BE_2 a (564) | 432 | 564 | 432 | **564** |
+| BE_2 f (584) | 329 | 329 | not run | **584** |
+| BE_2 c (470) | 183 | 184 | not run | **295** |
+| BE_2 e (362) | 169 | 275, **105 of them off by up to 12.8 m** | not run | 276, **105 off by up to 14.2 m** |
+| BE_2 d (355), wrong itself | 279 | 349, 120 off | not run | 350, 121 off |
+
+Limits = fewer matches needed to add an image (15 instead of 30, 15% instead of 25%). More frames = every second one of those left out within 3 kept
+images of the break. So both are needed, and the result has to be checked: e lands on the wrong place.
+
+## What register does now (`colmap/gather.py`)
+1. Another model that shares 6 or more images with the largest one, 80% of which lie on each other, is laid on it.
+2. Where a model still ends, left-out frames are added in a copy of the database and COLMAP goes on from the model with the lower limits (up to 3 times).
+3. The result is used only if the images filmed right after each other agree with it (`../silent_fold`), the vertical edges do not call it bent
+   (`../bent_section`) and it has at least 10 images more. The model to be added has to pass as well. A single image that jumps away and back is left out.
+4. The added frames are taken out again: they are blurred, training should not see them. The mapper's own models stay in `sparse_parts_<time>`.
+
+Nothing is done with a floor plan or route (register has other steps there), for photos, or when the largest model is wrong or bent itself.
+
+## Measured
+Errors against ARKit (ADVIO) or the SlugTrails reference, after fitting the largest part that agrees. Off = over 1 m or 10 degrees.
+
+| Section | Images before | After | Error before: median / max | Brought back: median / max | Off, before / after | Time added |
+|---|---|---|---|---|---|---|
+| ADVIO 13e | 260 of 370 | **363** | 0.12 / 0.46 m | 0.51 / 0.81 m | 0 / 0 | 50 to 133 s |
+| ADVIO 17e | 241 of 404 | **390** | 0.07 / 9.21 m | 0.40 / 0.75 m | 1 / 1 | 538 s |
+| BE_2 a | 432 of 564 | **563** | 0.10 / 0.18 m | 0.09 / 0.12 m | 0 / 0 | 153 s |
+| BE_2 c | 183 of 470 | **339** | 0.05 / 0.10 m | 0.07 / 0.12 m | 0 / 0 | 196 to 318 s |
+| BE_2 f | 329 of 584 | **584** | 0.06 / 0.11 m | 0.14 / 0.26 m | 0 / 0 | 225 s |
+| E2_2 d | 132 of 221 | **220** | 0.05 / 0.18 m | 0.07 / 0.36 m | 0 / 0 | 93 to 315 s |
+| E2_2 h | 104 of 272 | **124** | 0.02 / 0.06 m | 0.04 / 0.09 m | 0 / 0 | 267 s |
+| BE_2 e | 169 of 362 | 169 | 0.02 m (median) | refused, rightly: 105 of 276 off | 0 / 0 | 106 s |
+| ADVIO 16c, an earlier model | 112 of 228 | 112 | 0.10 / 0.40 m | refused, rightly: 159 of 174 off | 0 / 0 | 267 s |
+| BE_2 d, ADVIO 16b, 16c | 279 of 355, 237 of 308, 172 of 228 | same | | not tried: the largest model is wrong itself | | 7 to 9 s |
+
+- 13e, 17e, E2_2 d and BE_2 c were run again with the finished code, 17e through `register` and `diagnose` themselves: same images. The others were
+  run before the bend check and the 10 image limit were added; their models pass both.
+- The images that were there stay where they were, except in BE_2 f: median 0.06 -> 0.15 m.
+- The parts of 13e and 17e are right in themselves (13e: 0.05 m) but hang on by a few images, so they sit slightly turned and the error grows to the end.
+- E2_2 h could have had 239 images, 0 off (max 0.4 m). The check refused them because no match held one place together.
+- Five more ADVIO clips (13b, 18a, 18d, 19d, 19e) came out whole; nothing is done there, and it costs nothing.
+
+### Other mapping attempts of the same sections
+Register maps a bent section several times. The attempts it did not use are further split models, mostly worse ones:
+
+| Attempt | Before | Result |
+|---|---|---|
+| 13e, third | 159 | **367 (370 before single stray images are left out), 0 off**, brought back 0.16 / 0.38 m |
+| 16c, second and third | 112, 112 | refused twice, wrongly: 228 of 228 images, 0 off (max 1.0 and 0.9 m) |
+| BE_2 d, second | 149 | refused, rightly: 70 of 350 off |
+| 16b, third | 221, 56 of them off unnoticed | first used for 5 images more, with 210 off. Now left alone (under 10 images gained) |
+
+The first and fourth row changed the method. In 13e the second model was bent by 20 degrees and still agreed on 18 of the 20 shared images: laid on the largest
+one it put 134 images up to 6.7 m off. Since then every model is checked for bends before it is added. Without it, the frames in between brought all
+back.
+
+## Limits
+- 9 sections of two corridor buildings and one home, limits chosen on the same ones. No held-out set.
+- A wrong part is only noticed at the places where it was joined, or if it is bent. A model that is wrong without being noticed stays wrong (16b, third attempt).
+- The place of the part can rest on the shared images alone. `diagnose` then says "nothing holds the section together at ..."; look at it in a viewer.
+- Phone clips at 0.9 megapixels, CPU, one COLMAP thread; the machine was running other work, so times are upper bounds. COLMAP results differ from run to run.
+- Not tried on a GPU or with 4K clips.
+
+## Again
+`breaks.py` counts the matches between the models of a section, `bring_back.py` runs `gather` on a finished one and compares with the reference. Clips and
+references as in `../corridor` and `../slugtrails`.

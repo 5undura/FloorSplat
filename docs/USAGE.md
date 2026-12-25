@@ -240,6 +240,9 @@ eval.json·stats.json 에 `lichtfeld_overrides` 기록. 비면(기본) 예전 �
 - **휜 구간 다시 정합 (`bend_retries`, 기본 자동)**: 공간·동선 없이 돌릴 때, 문틀·벽 모서리의 수직 방향이 중간에 바뀌면(구간이 휨) 다른 seed 로 최대 2번 다시 정합.
   곧고, 사진 수가 비슷하고, 재투영 오차가 더 크지 않은 결과만 바꿔 씀. 없으면 처음 것 그대로. 끄려면 `bend_retries: 0`. 공간·동선이 있으면 기본 0번 (`experiments/bent_section`)
   영상에서 바로 이웃한 사진끼리의 매칭이 모델 속 자리와 어긋나면(뒷부분이 비슷하게 생긴 다른 복도에 얹힘) 같은 방법으로 다시 정합 (`experiments/silent_fold`)
+- **빠진 부분 되찾기 (`gather_parts`, 기본 켬)**: 공간·동선 없이 돌릴 때, 빨리 돈 곳에서 모델이 여러 개로 갈라져 영상 일부만 정합되는 일이 많음.
+  이때 같은 사진을 가진 모델끼리 합치고, 끊긴 곳 근처에서 빼 두었던 프레임을 더 넣어 이어 봄. 바로 이웃한 사진끼리의 매칭과 맞는 결과만 쓰고, 아니면 처음 것 그대로.
+  한 일은 `register.json` 의 `gather`, 원래 모델들은 `colmap\sparse_parts_<시각>` 에 남음. 끄려면 `gather_parts: false` (`experiments/partial_room`)
 - **잘못 놓인 부분 경고 (diagnose)**: `a part of the section is probably in the wrong place, from <사진> on` = 그 사진부터 뒤가 엉뚱한 곳에 있을 가능성이 큼.
   `nothing holds the section together at <사진> -> <사진>` = 그 앞뒤 사진이 겹치는 게 없어 뒷부분 자리를 믿을 수 없음(맞을 수도 있음). 뷰어로 확인할 것.
   대개 빈 벽을 지나며 빨리 돈 곳. 틀렸으면 그곳을 천천히 다시 찍거나 거기서 영상을 두 구간으로 나눌 것

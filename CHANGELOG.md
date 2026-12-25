@@ -6,6 +6,13 @@ listed under "Upgrading" in that release.
 
 ## [Unreleased]
 
+### Added: the part of a video that registration leaves out is brought back
+- A fast turn often splits a video into several models, and only the largest was used. Without a floor plan, `register` now lays the other models on it
+  by shared images and adds frames that `extract` had left out around the break (`register.gather_parts`, on by default). In 7 of 11 split sections 20
+  to 255 images came back, all within 0.81 m of the reference (ADVIO 13e: 260 -> 363 of 370). It is used only if the images filmed right after each other agree, the
+  result is not bent and at least 10 images are gained; the other four stayed as they were (experiments/partial_room).
+- Registration no longer says "the result covers part of the section" when every image is in the model used and COLMAP also left a small second one.
+
 ### Fixed: what a full run on two phone clips showed (no plan, corridor and room, training replaced by a stand-in)
 - A taped `corridor_width` was "not measurable" when doors or pillars leave no pair of facing walls at the middle of the section. It is now
   measured along the walked path. The message names other ways when that fails too.

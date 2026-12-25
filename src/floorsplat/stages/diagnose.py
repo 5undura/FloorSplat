@@ -722,12 +722,15 @@ class Diagnose(Stage):
         except Exception as e:  # noqa: BLE001
             bent = {"skipped": f"check failed: {type(e).__name__}: {e}"}
         try:                    # also for sections without a plan (reg is None there)
-            att = schemas.read_json(p.colmap / "register.json").get("pass2_attempts") or []
+            rj = schemas.read_json(p.colmap / "register.json")
+            att, held = rj.get("pass2_attempts") or [], (rj.get("gather") or {}).get("held") or []
         except Exception:  # noqa: BLE001
-            att = []
+            att, held = [], []
         tries = sum("bend" in a for a in att)
         try:
             parts = seam_check(ctx, reg)
+            for k in ("wrong", "loose"):         # register looked at these with more frames than db.db has
+                parts[k] = [w for w in parts.get(k) or [] if w["before"] not in held]
         except Exception as e:  # noqa: BLE001
             parts = {"skipped": f"check failed: {type(e).__name__}: {e}"}
         warn += seam_warnings(parts, tries)

@@ -195,6 +195,11 @@ class RegisterCfg:
     # Only mapping is repeated. 0 = no retry (diagnose still warns). null (default) = auto: 2 without position priors
     # (no plan or route), 0 with them (not measured there, and mapping a long corridor again takes hours)
     bend_retries: int | None = None
+    # A video that is only partly in the model (COLMAP made several, usually where the camera turned fast): lay the other
+    # models on it by the images they share, and add frames that extract left out where the model ends
+    # (colmap/gather.py, experiments/partial_room). Used only if images filmed right after each other agree with the
+    # result. Without position priors only. false = the largest model as it is
+    gather_parts: bool = True
     # fold: fraction of frames over far_m from the prior exceeds this (v4 good 7~10%, folded 14~91%)
     fold_far_frac: float = 0.2
     # far_m = max(1 m, this x route error). route error =
@@ -1191,6 +1196,8 @@ def parse(data: dict) -> ProjectConfig:
     br = cfg.register.bend_retries
     if br is not None and (isinstance(br, bool) or not isinstance(br, int) or br < 0):
         raise ConfigError(f"register.bend_retries = {br!r}: integer >= 0 or null (auto)")
+    if not isinstance(cfg.register.gather_parts, bool):
+        raise ConfigError(f"register.gather_parts = {cfg.register.gather_parts!r}: true or false")
     dg = cfg.diagnose
     if not isinstance(dg.revisit_check, bool) or isinstance(dg.revisit_min_gap, bool) \
             or not isinstance(dg.revisit_min_gap, int) or dg.revisit_min_gap < 1 \

@@ -37,6 +37,9 @@ With position priors (priors.json) and register.pair_verify: two-pass registrati
      most register.bend_retries times (default auto = 2 without position priors, where 5) is the plain mapper on db.db,
      else 0), until an attempt looks fine with as many images and no larger reprojection error; otherwise the first
      stays
+     Without position priors, a video that is only partly in the largest model: the other models are laid on it by common
+     images, and frames extract left out are added where it ends (register.gather_parts, colmap/gather.py). Kept only if the
+     images filmed right after each other agree and it is not bent. The mapper's own models stay in sparse_parts_<time>
   7) revisit refinement (register.refine_revisits, colmap/revisit.py): re-select far pairs of db.db with the pass-2
      model (same-feature 3D offset < refine_max_offset_m) -> db_refine.db -> repeat point_triangulator +
      bundle_adjuster over refine_schedule px (colmap/refine/) -> similarity transform to original coords
@@ -157,7 +160,8 @@ from pathlib import Path
 import numpy as np
 
 from .. import schemas
-from ..colmap import anchored, bend, database, fold, model as cmodel, pair_verify, period_repair, revisit, runner, seam, self_join, strata
+from ..colmap import anchored, bend, database, fold, gather, model as cmodel, pair_verify, period_repair, revisit, runner, \
+    seam, self_join, strata
 from ..colmap.runner import move_aside, overlaps
 from .base import Stage, StageContext, StageResult, kept_note
 
@@ -254,6 +258,7 @@ SPARSE_PASS1 = "sparse_pass1"
 SPARSE_ALIGNED = "sparse_aligned"
 # estimated floor plan scale: fitted model shifted so the floor is at z = 0 (colmap/scale_cue.py)
 SPARSE_FLOOR = "sparse_floor"
+GATHER_DIR = "gather"                  # working folder of colmap/gather.py (deleted afterwards)
 DB_GLOBAL = "db_global.db"
 PASS1_LIST = "pass1_images.txt"
 NO_MODEL_NEXT = 'next: see docs/TROUBLESHOOTING.md, section "Before / during the run"'
@@ -438,7 +443,7 @@ def registered_cover(sparse: Path, n_used: int, n_frames: int) -> dict:
     return {"images": int(n_used), "frames": int(n_frames), "frac": round(n_used / n_frames, 4) if n_frames else 0.0,
             "pieces": pieces, "pieces_10": sum(1 for k in pieces if k >= 10),
             # 2+ real models whose images were not brought into the model used (recover / fold can merge them)
-            "split": sum(1 for k in pieces if k >= 10) > 1 and n_used < sum(pieces)}
+            "split": sum(1 for k in pieces if k >= 10) > 1 and n_used < min(sum(pieces), n_frames)}
 
 
 def partly_registered(cover: dict | None, min_frac: float) -> bool:
@@ -1213,6 +1218,8 @@ class Register(Stage):
                 if isinstance(res, StageResult):
                     return fail(res.message)
                 info = res
+                if rc.gather_parts and not (p.priors.exists() and rc.use_floorplan_prior):
+                    info = self._gather(ctx, colmap, info)
             info = self._floor_scale(ctx, info)
             info = {"version": schemas.VERSION, **info, "matcher": rc.matcher, "camera_model": rc.camera_model,
                     "mode": mode}
@@ -1829,6 +1836,45 @@ class Register(Stage):
         if priors:
             out["folded"] = attempts[bi].get("folded")
         return out
+
+    def _gather(self, ctx, colmap, info: dict) -> dict:
+        """Bring back the part of the video that is not in the largest model (colmap/gather.py). The model that comes out
+        takes the place of colmap/sparse; the mapper's own models are kept in sparse_parts_<time>."""
+        from .extract import PickArgs, _save_selected
+        p, rc = ctx.paths, ctx.project.cfg.register
+        work, video = p.colmap / GATHER_DIR, getattr(ctx.section, "video", None)
+        if getattr(ctx.section, "images", None) or not video or not Path(video).is_file():
+            return info
+        try:
+            done = schemas.read_json(p.frames_done)
+            args = PickArgs(max_size=(done.get("args") or {}).get("max_size"))
+
+            def save(numbers, folder):
+                names: list[str] = []
+                _save_selected(str(video), folder, args, numbers, ctx.log, names)
+                return names
+            rec = gather.gather(p.sparse, p.frames, p.db, work, colmap, float(done["fps"]), save, ctx.log,
+                                rc.extract_args, rc.match_args, rc.mapper_args)
+            model = rec.pop("model")
+            if model is not None:
+                have = gather.names_of(cmodel.read_model(model))
+                left = [d for d, m in gather.models_in(p.sparse) if gather.names_of(m) - have]
+                out = work / "sparse"
+                out.mkdir()
+                shutil.move(str(model), str(out / "0"))
+                for k, d in enumerate(left, 1):
+                    shutil.copytree(d, out / str(k))
+                old = move_aside(p.sparse, "parts")
+                out.replace(p.sparse)
+                rec["parts"] = old.name
+            if rec["steps"] or rec.get("skipped"):
+                info = {**info, "gather": rec}
+        except runner.Cancelled:
+            raise
+        except Exception as e:  # noqa: BLE001
+            ctx.log(f"warning: bringing back missing images failed: {type(e).__name__}: {e} -> the largest model as it is")
+        shutil.rmtree(work, ignore_errors=True)
+        return info
 
     def _fold_check(self, ctx, att: dict, out: dict, priors: dict, ref) -> None:
         """Fold check of one attempt into att (fold, folded, why) and the log."""

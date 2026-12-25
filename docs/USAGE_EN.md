@@ -245,6 +245,9 @@ Order: frame extraction → (route positions) → registration → diagnosis (dr
 - **Mapping a bent section again (`bend_retries`, automatic by default)**: without space and route, if the vertical of door frames and wall corners changes along the section (it is bent), it is mapped again with another seed, up to 2 times.
   A result is used only if it is straight, has nearly as many photos and no larger reprojection error; otherwise the first stays. `bend_retries: 0` turns it off. With space and route the default is 0 (`experiments/bent_section`)
   The same happens when the matches between images filmed right after each other contradict their places in the model (the rest of the video was laid on another, similar corridor; `experiments/silent_fold`)
+- **Bringing back a missing part (`gather_parts`, on by default)**: without space and route, a video is often only partly registered, because a fast turn splits it into several models.
+  Register then joins the models that share images and adds frames that were left out around the break. The result is used only if images filmed right after each other agree with it; otherwise the first stays.
+  `register.json` `gather` says what was done, the mapper's own models stay in `colmap\sparse_parts_<time>`. `gather_parts: false` turns it off (`experiments/partial_room`)
 - **Warning for a misplaced part (diagnose)**: `a part of the section is probably in the wrong place, from <image> on` means everything after that image is likely somewhere else.
   `nothing holds the section together at <image> -> <image>` means the images before and after share nothing, so the place of the later part cannot be trusted (it may be right). Look at it in a viewer.
   Usually a fast turn past a bare wall. If it is wrong, film that spot again more slowly or split the video there into two sections
