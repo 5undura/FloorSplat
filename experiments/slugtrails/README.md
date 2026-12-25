@@ -83,6 +83,22 @@ Link does not repair a wrong start or a folded section: on BE_2 it made things w
 within what the reference can show. Link was stopped on E2_2 as a whole (nothing joined) and with the plan (starts wrong).
 Follow-up on the reason, with a fix and a new warning: [link_trust](../link_trust).
 
+## Again with the program of 2026-12-25 (written down before measuring)
+What the changes made since give end to end. The first measurement (2026-12-24) used commit `1a035c2` or shortly before; this one uses `7724726`. The old values above stay.
+
+- Same 14 sections, same turns left out, same clips, same reference, same rule: **right = median within 2 m and 10 degrees** (horizontal with a plan). No limit is changed because of the result.
+- The changes that can matter here: (1) `gather_parts` brings back the part of a video outside the largest model, (2) 60% of the matches must agree (was 50%), (3) sections that
+  touch each other but not the first one form a piece of their own, (4) the plan search tries every place, turn and size and warns when another fits as well, (5) link: sections with few
+  shared points no longer pull, one focal length per camera, (6) checks for bent and misplaced parts.
+- **This is no longer held-out data**: (1), (2) and (3) were developed or checked on these two floors. The result says what the changes do on the cases they were made for, not how often they help elsewhere.
+- Registration: the finished models of a, b, d, f, h of E2_2 and all of BE_2 are reused; where images are missing, the register step runs on them again with only the mapping replaced
+  (`again.py`). E2_2 c, e, g were not kept and are registered anew, so they may differ from the first run by chance.
+- Expected from `../partial_room`: BE_2 a, c, f and E2_2 d, h get longer, BE_2 e and d stay. A longer section spreads the images picked for the search differently, so joins can be lost as well as won.
+- In a piece of its own the section that sets its frame counts as left out with a warning (it is beside the others), the ones joined to it are judged against it. Without a plan the first section of each floor does not count, as before.
+- With the plan: the plan is added to a copy after registration, as before; no route.
+
+**Not measured yet.**
+
 ## Limits
 - Two floors, one walk each, 14 sections. These are counts, not rates. As recorded: BE_2 only, registration only.
 - The as-recorded sections were registered with two mapper threads up to e, c again and f with one.
