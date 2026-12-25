@@ -58,6 +58,14 @@ It fails twice:
 The limit set beforehand for the flat's second searches (1 m, 20 degrees, 20 or more pairs, less than 40% = wrong) flags no right join, but of the two wrong ones it catches only a with d
 (88 of 301); b with c has 70 of 73. Comparing the surfaces both images see instead of their places (`surface.py`) leaves too few pairs in corridors.
 
+## Held-out test (written before anything was measured, 2026-12-25)
+The 60% was chosen after seeing all the joins above. Here it is tried on floors that played no part.
+- **Data**: the four other SlugTrails floors, in this order: PS_2 (a building not used before), BE_0, E2_3, BE_1 (other floors of the two known buildings). If time runs out, the later ones are left out.
+- **Sections**: one per corridor, cut on the walked path alone by the rule of `../slugtrails` (walk arm: standing turns left out), in `../slugtrails/clips.py`. Each registered on its own with default settings.
+- **Searches**: every pair within a floor, 60 and 150 images. Right = less than 2 m off, wrong = more than 5 m off (between: listed apart). Folded sections (more than 1 m off inside, for more than 5% of
+  the images) are counted apart.
+- **Fixed whatever comes out**: 60% of the matches, 30 matched points.
+
 ## Limits
 - Two wrong joins between sound sections, both in one building. Rates for other buildings can differ.
 - The share says nothing about folded sections and nothing about a copy of a room that matches completely.

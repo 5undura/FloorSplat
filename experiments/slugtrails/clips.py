@@ -6,7 +6,12 @@ import json,os,subprocess,sys; import numpy as np,yaml
 # seconds since the first pose. Chosen on the walked path alone, before anything was registered: a section ends where the walk comes back to a
 # crossing and starts a new corridor (or turns into one). The seconds between two sections are dropped.
 S={'BE_2':[('a',2,150),('b',156,234),('c',240,343),('d',350,438),('e',444,512),('f',518,666)],
-'E2_2':[('a',2,124),('b',143,227),('c',233,362),('d',387,440),('e',461,583),('f',589,632),('g',638,734),('h',757,806)]}
+'E2_2':[('a',2,124),('b',143,227),('c',233,362),('d',387,440),('e',461,583),('f',589,632),('g',638,734),('h',757,806)],
+# held-out floors of ../false_joins, chosen the same way
+'PS_2':[('a',80,178),('b',183,326),('c',332,440),('d',446,535),('e',541,605),('f',611,708)],
+'BE_0':[('a',2,62),('b',66,178),('c',184,240),('d',246,282),('e',288,380)],
+'E2_3':[('a',4,112),('b',118,205),('c',211,262),('d',268,385),('e',391,492),('f',498,612),('g',618,706)],
+'BE_1':[('a',2,95),('b',100,160),('c',166,245),('d',250,352),('e',366,455),('f',460,522),('g',528,612),('h',618,700)]}
 F=sys.argv[1]; W='walk' in sys.argv; O=F+'_walk'*W; r=f'd/recordings/{F}_0/'; T=np.load(r+'gt_aligned_camera/trajectory_transforms.npy')
 t=np.load(r+'gt_aligned_camera/trajectory_timestamps.npy'); f=np.load(r+'rgb/camera-rgb_frame_timestamps.npy'); s=(f-t[0])/1e9
 yaw=np.unwrap(np.arctan2(T[:,1,2],T[:,0,2]))[np.searchsorted(t,f).clip(0,len(t)-1)]; keep=np.ones(len(f),bool)
