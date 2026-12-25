@@ -13,7 +13,7 @@ listed under "Upgrading" in that release.
   result is not bent and at least 10 images are gained; the other four stayed as they were (experiments/partial_room).
 - Tried on 26 unseen corridor sections: 7 of 15 split ones got images back, 602 of 627 within 1 m. The size of such a part can be off against the rest (10 to 18% in 3 of
   10 parts measured), which no check sees; `diagnose` names the part and its seconds.
-- Registration no longer says "the result covers part of the section" when every image is in the model used and COLMAP also left a small second one.
+- Registration no longer says "the result covers part of the section" when fewer than 10 images are missing from the model used and COLMAP also left a small second one.
 
 ### Fixed: a joined section came out 6 to 10% wrong in size
 - Two sections filmed with one phone found focal lengths 3 to 6% apart, and link's bundle adjustment then changed the size of one of them. Link now

@@ -142,13 +142,15 @@ def test_a_few_images_more_are_not_worth_it(go):
 
 
 def test_every_image_in_the_model_used_is_not_a_split(tmp_path):
-    """ADVIO 13b: 303 of 303 images and a second model of 15 of them said "covers part of the section"."""
+    """ADVIO 13b, 303 of 303 images and a second model of 15 of them, and SlugTrails BE_2 a, 563 of 564 after the rest was
+    brought back, said "covers part of the section"."""
     from test_seam import walk as w
     from floorsplat.stages.register import registered_cover
     m = w()[0]
     for k, (a, b) in enumerate(((0, 40), (0, 15))):
         cm.write_model(part(m, a, b), tmp_path / str(k))
     assert not registered_cover(tmp_path, 40, 40)["split"] and registered_cover(tmp_path, 40, 60)["split"]
+    assert not registered_cover(tmp_path, 40, 41)["split"] and registered_cover(tmp_path, 40, 50)["split"]
 
 
 def test_parts_brought_back_are_named_and_warned_about(go):

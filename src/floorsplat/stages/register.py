@@ -443,7 +443,8 @@ def registered_cover(sparse: Path, n_used: int, n_frames: int) -> dict:
     return {"images": int(n_used), "frames": int(n_frames), "frac": round(n_used / n_frames, 4) if n_frames else 0.0,
             "pieces": pieces, "pieces_10": sum(1 for k in pieces if k >= 10),
             # 2+ real models whose images were not brought into the model used (recover / fold can merge them)
-            "split": sum(1 for k in pieces if k >= 10) > 1 and n_used < min(sum(pieces), n_frames)}
+            # (gather.py leaves a few single images out: with fewer than MIN_PART missing nothing of the section is)
+            "split": sum(1 for k in pieces if k >= 10) > 1 and n_used < sum(pieces) and n_frames - n_used >= gather.MIN_PART}
 
 
 def partly_registered(cover: dict | None, min_frac: float) -> bool:
