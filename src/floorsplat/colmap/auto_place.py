@@ -19,11 +19,19 @@ got "sections without placement" at merge as soon as there were two sections.
            walls, seen-empty space, walked path against everything placed so far), then the image alignment again from
            each candidate, now with only the images that would face each other there. The images decide: no candidate
            confirmed, or two that contradict each other = not placed. Section attached this way = "auto_layout".
-5 fallback A section that attaches to nothing is put beside the others (no overlap) and flagged: the result still
-           opens, and merged/layout.json (no plan: the GUI's "Adjust position in the building" needs one) can fix it.
+5 pieces   Sections that attach to nothing placed so far are tried among themselves the same way (steps 2 to 4, same limits):
+           the first of them starts a new piece, whatever attaches joins it, and so on with the rest. No pair of
+           sections is searched twice. Until 12-25 sections only ever joined the first one's group; on a public corridor
+           floor the first section touched no other, so two that did share a view were never compared
+           (experiments/slugtrails).
+6 fallback A section or piece that attaches to nothing is put beside the others (no overlap) and flagged; a piece moves as
+           one. The result still opens, and merged/layout.json (no plan: the GUI's "Adjust position in the building"
+           needs one) can fix it.
 """
 from __future__ import annotations
 
+import shutil
+import time
 from pathlib import Path
 
 import numpy as np
@@ -236,6 +244,8 @@ def place(names: list[str], sources: dict, exe: str | None, root: Path, opts: se
     placed: {name: (4x4, seam_register.Source | None)} sections already placed (by hand or layout.json): references
     to attach to (not returned). With placed, only `anchor` (the project's first section) gets its own frame
     (auto_frame, it defines the building frame the hand placements were made in); the others attach or go beside.
+    Sections joined to each other but to nothing else ("piece"): the first one is auto_beside, the others name what they
+    are attached to in "ref", and all have "beside_group": [names of the piece].
     dense: images per section of the second search (0 = off)."""
     placed = {k: v for k, v in (placed or {}).items() if k not in names}
     out: dict[str, dict] = {}
@@ -259,87 +269,109 @@ def place(names: list[str], sources: dict, exe: str | None, root: Path, opts: se
         elif frames[n][1].get("size_unsure"):
             log(f"warning: {n} size may be off ({frames[n][1]['size_unsure']}). "
                 "Add a tape-measured distance under scale.known_length for true size")
+    opts = seam_register.Opts(**{**opts.__dict__, "features": root / WORK / "features"})
+    shutil.rmtree(opts.features, ignore_errors=True)         # left over from a run that was cut off
     first = seam_register.Opts(**{**opts.__dict__, "select": "even", "min_spread": MIN_SPREAD_ENDS})
-    lost: dict[str, list] = {}
-
-    def usable_refs():
-        return [(k, v[0], v[1]) for k, v in placed.items() if v[1] is not None] + \
-            [(k, o["matrix"], sources[k]) for k, o in out.items()]
+    dense = dense if dense > opts.max_images else 0
 
     def guessed(rec):
         return str(rec.get("scale_from", "")).startswith(("camera step", "none")) or bool(rec.get("size_unsure"))
-    for n in names:
-        if n not in frames:
-            continue
-        M0, frec = frames[n]
-        if (not out and not placed) or n == anchor:
-            out[n] = {"matrix": M0, "source": "auto_frame", "frame": frec}
-            continue
-        tried = []
-        for ref, M_ref, src_ref in reversed(usable_refs()):
-            S, rec = seam_register.align_pair(exe, src_ref, sources[n], M_ref, M0,
-                                              root / WORK / f"{n}__{ref}", first, log, extract_args, match_args,
-                                              b_scale_guess=guessed(frec))
-            if S is not None:
-                out[n] = {"matrix": M_ref @ S, "source": "auto_images", "ref": ref, "frame": frec,
-                          "seam": rec}
-                log(f"{n}: attached to {ref} from images ({rec.get('inliers')} of {rec.get('registered_b')} images, "
-                    f"resid {rec['resid_cm']['rms']} cm)")
-                break
-            tried.append({"ref": ref, "reason": rec.get("reason")})
-            log(f"{n}: not attached to {ref}: {rec.get('reason')}")
-        else:
-            lost[n] = tried
-    maybe: dict[str, dict] = {}
-    dense = dense if dense > opts.max_images else 0
-    again = (layout or dense > 0) and bool(lost)
-    while again:                                 # a section placed this way may be what the next one touches
-        again = False
-        for n in list(lost):
+
+    def grow(todo: list[str], out: dict, placed: dict) -> tuple[dict[str, list], dict[str, dict]]:
+        """Attach the sections todo to placed and to each other, into out; without anything placed the first one starts.
+        -> ({section left over: what was tried}, {section: record of the floor-plan search})."""
+        lost: dict[str, list] = {}
+
+        def usable_refs():
+            return [(k, v[0], v[1]) for k, v in placed.items() if v[1] is not None] + \
+                [(k, o["matrix"], sources[k]) for k, o in out.items()]
+        for n in todo:
             M0, frec = frames[n]
-            refs = usable_refs()
-            if not refs:
-                continue
-            if dense:
-                got, t = by_dense(n, M0, sources[n], refs, exe, root, opts, dense, extract_args, match_args, log,
-                                  guessed(frec))
-                if got is not None:
-                    out[n] = {**got, "source": "auto_images", "search": "dense", "frame": frec, "tried": lost.pop(n) + t}
-                    log(f"{n}: attached to {got['ref']} with more images ({got['seam'].get('inliers')} of "
-                        f"{got['seam'].get('registered_b')})")
-                    again = bool(lost)
-                    continue
-            if not layout:
-                continue
-            got, maybe[n] = by_layout(n, M0, sources[n], refs, exe, root, opts, extract_args, match_args, log,
-                                      guessed(frec))
-            if got is not None:
-                out[n] = {**got, "source": "auto_layout", "frame": frec, "tried": lost.pop(n), "layout": maybe[n]}
-                log(f"{n}: attached to {got['ref']} from its local floor plan, confirmed by "
-                    f"{got['seam'].get('inliers')} images")
-                again = bool(lost)
-    if lost:
-        for n, tried in lost.items():
-            M0, frec = frames[n]
-            ex = extents or {}
-            his = [_extent(o["matrix"], cams[k], ex.get(k))[1][0] for k, o in out.items()]
-            for k, (Mk, sk) in placed.items():
-                Ck = _placed_cams(sk)
-                if Ck is not None or ex.get(k) is not None:
-                    his.append(_extent(Mk, Ck if Ck is not None else np.zeros((0, 3)), ex.get(k))[1][0])
-            if not his:                          # nothing placed has a model or splats: keep its own frame
+            if (not out and not placed) or n == anchor:
                 out[n] = {"matrix": M0, "source": "auto_frame", "frame": frec}
                 continue
-            hi = max(his)
-            lo = _extent(M0, cams[n], ex.get(n))[0][0]
-            M = M0.copy()
-            M[0, 3] += hi + GAP - lo
-            out[n] = {"matrix": M, "source": "auto_beside", "frame": frec, "tried": tried,
-                      "warning": "no overlapping images with any placed section: put beside the others. Fix it in "
-                                 "merged/layout.json: change the last column (x, y shift in metres) of its matrix_4x4, "
-                                 "set its \"source\" to \"manual\" so the next merge keeps it, then `floorsplat run "
-                                 "<project> --rerun merge`; or film an overlap between videos"}
-            if maybe.get(n):
+            tried = []
+            for ref, M_ref, src_ref in reversed(usable_refs()):
+                S, rec = seam_register.align_pair(exe, src_ref, sources[n], M_ref, M0,
+                                                  root / WORK / f"{n}__{ref}", first, log, extract_args, match_args,
+                                                  b_scale_guess=guessed(frec))
+                if S is not None:
+                    out[n] = {"matrix": M_ref @ S, "source": "auto_images", "ref": ref, "frame": frec,
+                              "seam": rec}
+                    log(f"{n}: attached to {ref} from images ({rec.get('inliers')} of {rec.get('registered_b')} images, "
+                        f"resid {rec['resid_cm']['rms']} cm)")
+                    break
+                tried.append({"ref": ref, "reason": rec.get("reason")})
+                log(f"{n}: not attached to {ref}: {rec.get('reason')}")
+            else:
+                lost[n] = tried
+        maybe: dict[str, dict] = {}
+        again = (layout or dense > 0) and bool(lost)
+        while again:                                 # a section placed this way may be what the next one touches
+            again = False
+            for n in list(lost):
+                M0, frec = frames[n]
+                refs = usable_refs()
+                if not refs:
+                    continue
+                if dense:
+                    got, t = by_dense(n, M0, sources[n], refs, exe, root, opts, dense, extract_args, match_args, log,
+                                      guessed(frec))
+                    if got is not None:
+                        out[n] = {**got, "source": "auto_images", "search": "dense", "frame": frec, "tried": lost.pop(n) + t}
+                        log(f"{n}: attached to {got['ref']} with more images ({got['seam'].get('inliers')} of "
+                            f"{got['seam'].get('registered_b')})")
+                        again = bool(lost)
+                        continue
+                if not layout:
+                    continue
+                got, maybe[n] = by_layout(n, M0, sources[n], refs, exe, root, opts, extract_args, match_args, log,
+                                          guessed(frec))
+                if got is not None:
+                    out[n] = {**got, "source": "auto_layout", "frame": frec, "tried": lost.pop(n), "layout": maybe[n]}
+                    log(f"{n}: attached to {got['ref']} from its local floor plan, confirmed by "
+                        f"{got['seam'].get('inliers')} images")
+                    again = bool(lost)
+        return lost, maybe
+
+    lost, maybe = grow([n for n in names if n in frames], out, placed)
+    tried = {n: list(t) for n, t in lost.items()}
+    ex = extents or {}
+    while lost:
+        t0, piece = time.time(), {}
+        left = list(lost)
+        lost, again = grow(left, piece, {})
+        for n, t in lost.items():
+            tried[n] += t
+        for n, rec in again.items():
+            maybe.setdefault(n, rec)             # the search against the sections placed first is the one to report
+        if len(left) > 1:
+            log(f"{', '.join(left)}: tried among themselves ({time.time() - t0:.0f} s)"
+                + (f": {' + '.join(piece)} joined into one piece" if len(piece) > 1 else f": nothing attaches to {left[0]}"))
+        his = [_extent(o["matrix"], cams[k], ex.get(k))[1][0] for k, o in out.items()]
+        for k, (Mk, sk) in placed.items():
+            Ck = _placed_cams(sk)
+            if Ck is not None or ex.get(k) is not None:
+                his.append(_extent(Mk, Ck if Ck is not None else np.zeros((0, 3)), ex.get(k))[1][0])
+        if not his:                              # nothing placed has a model or splats: keep its own frame
+            out.update(piece)
+            continue
+        T = np.eye(4)
+        T[0, 3] = max(his) + GAP - min(_extent(o["matrix"], cams[k], ex.get(k))[0][0] for k, o in piece.items())
+        head, *more = piece
+        for n, o in piece.items():
+            out[n] = {**o, "matrix": T @ o["matrix"], **({"beside_group": list(piece)} if more else {})}
+            if n != head:
+                out[n]["tried"] = tried[n] + o.get("tried", [])
+            elif maybe.get(n):
                 out[n]["layout"] = maybe[n]
-            log(f"{n}: WARNING {out[n]['warning']}")
+        how = (f"change the last column (x, y shift in metres) of {'its' if not more else head + chr(39) + 's'} matrix_4x4, "
+               "set its \"source\" to \"manual\" so the next merge keeps it, then `floorsplat run <project> --rerun merge`"
+               + (f" ({', '.join(more)} will follow it)" if more else "") + "; or film an overlap between videos")
+        out[head].update(source="auto_beside", tried=tried[head], warning=(
+            "no overlapping images with any placed section: put beside the others. " if not more else
+            f"joined with {', '.join(more)} from images, but no overlapping images with any other section: put beside the "
+            "others as one piece. ") + f"Fix it in merged/layout.json: {how}")
+        log(f"{head}: WARNING {out[head]['warning']}")
+    shutil.rmtree(opts.features, ignore_errors=True)         # only for this call: finished pairs keep their result.json
     return out

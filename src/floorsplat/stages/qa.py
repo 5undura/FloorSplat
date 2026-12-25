@@ -281,7 +281,10 @@ def _placement(pr, res: dict) -> None:
     except Exception:  # noqa: BLE001
         return
     secs = lay.get("sections") if isinstance(lay.get("sections"), dict) else {}
-    beside = sorted(n for n, e in secs.items() if isinstance(e, dict) and e.get("source") == "auto_beside")
+    beside = sorted(n for n, e in secs.items() if isinstance(e, dict)
+                    and (e.get("source") == "auto_beside" or e.get("beside_group")))
+    pieces = [f"{' + '.join(g)} are joined to each other: move only {g[0]}, the rest follows" for g in dict.fromkeys(
+        tuple(e["beside_group"]) for e in secs.values() if isinstance(e, dict) and e.get("beside_group"))]
     if beside:
         from ..cli import shell_path
         res["gates"]["placement"] = False
@@ -289,7 +292,7 @@ def _placement(pr, res: dict) -> None:
         res["warnings"].append(f"{', '.join(beside)}: only put beside the others (no overlapping images); place by hand "
                                "(with a floor plan: GUI 'Adjust position in the building'; without one: change its "
                                "matrix_4x4 in merged/layout.json, set \"source\" to \"manual\" and run "
-                               f"`floorsplat run {shell_path(Path(pr.root).name)} --rerun merge`) or film an overlap")
+                               f"`floorsplat run {shell_path(Path(pr.root).name)} --rerun merge`) or film an overlap" + (f" ({'; '.join(pieces)})" if pieces else ""))
     scaled = bool((lay.get("scale") or {}).get("applied"))
     guess = sorted(n for n, e in secs.items() if isinstance(e, dict)
                    and str((e.get("frame") or {}).get("scale_from", "")).startswith(("camera step", "none")))

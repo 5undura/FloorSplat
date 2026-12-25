@@ -34,6 +34,17 @@ listed under "Upgrading" in that release.
   Setting `merge.auto_place_layout` (on). On 60 simulated rooms the true position was among the 5 candidates for
   28 of 30 rooms of different shapes and 24 of 30 identical rooms; not yet run on real sections.
 
+### Added: sections that touch each other but not the first one
+- Placement without a floor plan only ever joined sections to the group of the first one. Sections left over are now tried among
+  themselves with the same searches and the same limits. Those that join are kept together: put beside the others as one piece, split
+  between each other, moved as one when you move the first of them by hand (or link attaches it), and named in the warning and
+  in `merged/layout.json` (`beside_group`). With a floor plan such a piece is placed on the plan as a group of its own.
+  In a public corridor walk two sections that share a view now come out joined, 0.13 m off, and the other three stay apart; in a flat with a
+  first section that touches nothing, the other three were joined within 2.7 cm (experiments/place_pieces).
+- It costs more searches when several sections are left over: 46 minutes more for four of them on a busy CPU. Each section's features are
+  now extracted once per search instead of once per pair.
+- Fixed: link stopped with an error when only one image of a section matched the placed ones.
+
 ### Added: warning for a section that is bent
 - diagnose reads the vertical from door frames and wall corners in every image and warns when it changes by 4.5 degrees or more along the
   section (`bend` in diagnose.json). In public corridor videos 7 of 11 bent registrations were found, with 1 false alarm in 13 straight

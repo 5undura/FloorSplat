@@ -323,7 +323,8 @@ def find_contacts(cams: dict[str, np.ndarray], contact_m: float, doors: list | N
 
 def link_order(names: list[str], contacts: list[dict], ref: str | None = None) -> tuple[str, list[str], list[str]]:
     """Reference (given, else the section with most contacts, ties -> first) and breadth-first order over the
-    contact graph. Sections not reached are appended (they get broad pairs). Returns (ref, order, unreached)."""
+    contact graph. Sections not reached are appended (they get broad pairs), again breadth first along their own contacts, so
+    each comes after a section it touches. Returns (ref, order, unreached)."""
     deg = {n: 0 for n in names}
     adj = {n: set() for n in names}
     for c in contacts:
@@ -335,16 +336,21 @@ def link_order(names: list[str], contacts: list[dict], ref: str | None = None) -
         ref = max(names, key=lambda n: (deg[n], -names.index(n)))
     elif ref not in names:
         raise ValueError(f"link.ref {ref!r} is not a section ({names})")
-    order, seen, q = [], {ref}, deque([ref])
-    while q:
-        n = q.popleft()
-        order.append(n)
-        for m in sorted(adj[n], key=names.index):
-            if m not in seen:
-                seen.add(m)
-                q.append(m)
-    unreached = [n for n in names if n not in seen]
-    return ref, order + unreached, unreached
+    order, seen, reached = [], set(), 0
+    for first in [ref, *names]:
+        if first in seen:
+            continue
+        seen.add(first)
+        q = deque([first])
+        while q:
+            n = q.popleft()
+            order.append(n)
+            for m in sorted(adj[n], key=names.index):
+                if m not in seen:
+                    seen.add(m)
+                    q.append(m)
+        reached = reached or len(order)
+    return ref, order, order[reached:]
 
 
 # ---------------------------------------------------------------- 3 pairs
@@ -750,6 +756,14 @@ def judge_fit(f: dict | None, M: np.ndarray | None, start: np.ndarray, opts: Lin
     return None
 
 
+def with_mate(n: str, contacts: list[dict], unreached: list[str], cur: dict, start: dict) -> np.ndarray:
+    """Placement of a section the images attach to nothing: its start. But when merge only put it beside the others together
+    with a section it touches ("beside_group") and link moved that one, it goes along, so the two stay joined."""
+    mate = next((x for c in contacts for x in (c["a"], c["b"]) if x != n and x in unreached and x in cur), None) \
+        if n in unreached else None
+    return start[n] if mate is None else cur[mate] @ np.linalg.inv(start[mate]) @ start[n]
+
+
 def _align_one(n, order, cur, C, S, P0, start, opts, work, col, write_init, match, log,
                placed: list[str] | None = None, retry: bool = False) -> dict:
     """Initial alignment of section n to the placed sections. Tries, in order, until one passes judge_fit:
@@ -771,7 +785,9 @@ def _align_one(n, order, cur, C, S, P0, start, opts, work, col, write_init, matc
         use = rigid_align.linked_images(db, near_a, mine_ids)      # only these can vote: no need for the whole section
         rec = {"reason": "no verified matches with the placed sections"}
         M = None
-        if use:
+        if len(use) == 1:                   # one stray image cannot vote, and COLMAP stops with an error below two
+            rec = {"reason": "only one image has verified matches with the placed sections"}
+        elif use:
             write_init(w / "init_own", {n: np.eye(4)}, lambda s, nm: bname(s, nm) in use)
             (w / "tri_own").mkdir(parents=True, exist_ok=True)
             col("point_triangulator", "--database_path", db, "--image_path", img_all, "--input_path", w / "init_own",
@@ -888,7 +904,7 @@ def _align_one(n, order, cur, C, S, P0, start, opts, work, col, write_init, matc
             break
         log(f"{n}: alignment with {tag} rejected ({why})")
     if "M" not in rec:
-        rec["M"] = start[n].tolist()
+        rec["M"] = with_mate(n, mine, C["unreached"], cur, start).tolist()
         rec["weak"] = True
     rec["vs_start"] = compare(np.array(rec["M"]), start[n])
     log(f"{n} init: {rec.get('used', 'start (weak)')} {json.dumps(rec.get('fit'))} vs start {rec['vs_start']}")

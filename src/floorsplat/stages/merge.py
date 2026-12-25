@@ -840,9 +840,9 @@ def images_first(names: list[str], secmap: dict, layout: dict, plan, pr, notes: 
     180 degrees off (paper_e1), while the same videos without a plan attached to each other from images within 0.3 m. So
     the images join the sections first; the plan then places the joined group (placement.group_to_plan), or nothing is
     left to place when they join a section that is already in plan coordinates.
+    Sections joined to each other but not to the first group are placed on the plan as a group of their own.
     Changes layout in place: sections joined by images get source auto_images / auto_layout / auto_frame, the others
     keep their captured-room placement."""
-    from .. import placement
     from ..colmap import auto_place
     loose = [n for n in names if n not in layout or layout[n].get("source") == "room_hint"]
     srcs = {n: seam_register.section_source(n, secmap[n][1]) for n in names}
@@ -857,16 +857,43 @@ def images_first(names: list[str], secmap: dict, layout: dict, plan, pr, notes: 
     got = auto_place.place(loose, srcs, pr.cfg.tools.colmap, pr.merged, opts, pr.cfg.register.route_free_camera_height,
                            *seam_args(pr.cfg), log, given=given, placed=refs or None,
                            layout=bool(mc.auto_place_layout), dense=int(mc.auto_place_dense))
-    joined = [n for n, r in got.items() if r["source"] in ("auto_images", "auto_layout")]
+    pieces = beside_pieces(got)                     # joined to each other, not to the first group: each is placed on its own
+    apart = {n for g in pieces for n in g}
+    joined = [n for n, r in got.items() if r["source"] in ("auto_images", "auto_layout") and n not in apart]
     root = [n for n, r in got.items() if r["source"] == "auto_frame"]
-    if not joined:
+    todo = [(joined if refs else root + joined, joined, bool(refs))] if joined else []
+    todo += [(g, g[1:], False) for g in pieces]
+    if not todo:
         log("captured rooms: no section attached to another from images, keeping the captured-room placements")
         return
-    group = root + joined if not refs else joined
+    fits, done = [], set()
+    for group, attached, in_plan in todo:
+        group, rec = _join_on_plan(group, attached, in_plan, got, srcs, layout, plan, notes, log)
+        done |= set(group)
+        if rec:
+            fits.append((len(group), rec["scale"]))
+    # rooms that images did not join: placed by captured room again, now with the camera height the joined group (the
+    # largest one) has
+    if fits and mc.room_hint_cam_height is None:
+        h = pr.cfg.register.route_free_camera_height * max(fits, key=lambda f: f[0])[1]
+        for n in loose:
+            if n not in done and n in layout:
+                M, hrec = room_hint_section(pr, *secmap[n], plan, log, h_cam=h, size_free=True)
+                if M is not None:
+                    layout[n] = {**layout[n], "matrix": M, "room_hint": hrec}
+
+
+def _join_on_plan(group: list[str], joined: list[str], in_plan: bool, got: dict, srcs: dict, layout: dict, plan,
+                  notes: list, log) -> tuple[list[str], dict | None]:
+    """One group of sections joined by images -> layout. in_plan: they are attached to sections in plan coordinates, so
+    only checked against their captured rooms; otherwise the plan places the group (placement.group_to_plan).
+    joined: those attached to another one (all but the first). -> (sections placed, group_to_plan's record)."""
+    from .. import placement
+    from ..colmap import auto_place
     hints = {n: layout[n] for n in group if n in layout}
     ids = {n: list((h.get("room_hint") or {}).get("rooms") or []) for n, h in hints.items()}
     cams = {n: auto_place._placed_cams(srcs[n]) for n in group}
-    pts = {n: _model_points(srcs[n]) for n in group} if not refs else {}
+    pts = {n: _model_points(srcs[n]) for n in group} if not in_plan else {}
 
     def fitted(ns):
         return placement.group_to_plan([(n, *(P @ got[n]["matrix"][:3, :3].T + got[n]["matrix"][:3, 3] for P in (cams[n], pts[n])),
@@ -877,11 +904,11 @@ def images_first(names: list[str], secmap: dict, layout: dict, plan, pr, notes: 
             n, cams[n] @ hints[n]["matrix"][:3, :3].T + hints[n]["matrix"][:3, 3], hints[n], G1 @ got[n]["matrix"], plan))}
     G, rec = np.eye(4), None
     for _ in range(len(group)):
-        if not refs:
+        if not in_plan:
             G, rec = fitted(group)
             if G is None:
-                log(f"captured rooms: joined sections not placed on the plan ({rec.get('reason')})")
-                return
+                log(f"captured rooms: joined sections {group} not placed on the plan ({rec.get('reason')})")
+                return [], None
         # a section that images attached to a look-alike door ends up outside its captured room
         out = outside(G, joined)
         if not out:
@@ -898,7 +925,7 @@ def images_first(names: list[str], secmap: dict, layout: dict, plan, pr, notes: 
             return len(outside(G1, [m for m in rest if m in joined])) if G1 is not None else 99, len(through(n)), -r1.get("score", -9)
         # one wrong section pulls the whole group off the plan, so right ones can end up outside their rooms too: take out
         # only the one that sets the others right, and look again
-        bad = min(out, key=without) if len(out) > 1 and not refs else next(iter(out))
+        bad = min(out, key=without) if len(out) > 1 and not in_plan else next(iter(out))
         drop = through(bad)
         for n in sorted(drop):
             why = out[n] if n == bad else f"attached through {got[n].get('ref')}, which was rejected"
@@ -907,9 +934,12 @@ def images_first(names: list[str], secmap: dict, layout: dict, plan, pr, notes: 
         group = [n for n in group if n not in drop]
         joined = [n for n in joined if n not in drop]
         if not joined:
-            return
+            return [], None
     for n in group:
-        layout[n] = {**got[n], "matrix": G @ got[n]["matrix"], **({"plan_fit": rec} if rec else {}),
+        e = {k: v for k, v in got[n].items() if k not in ("beside_group", "warning")}      # on the plan: not beside any more
+        if e["source"] == "auto_beside":
+            e["source"] = "auto_frame"
+        layout[n] = {**e, "matrix": G @ got[n]["matrix"], **({"plan_fit": rec} if rec else {}),
                      **({"room_hint": hints[n]["room_hint"]} if n in hints else {})}
     if rec:
         log(f"joined sections {group} placed on the plan together: yaw {rec['yaw_deg']} deg, scale x{rec['scale']}, "
@@ -917,16 +947,14 @@ def images_first(names: list[str], secmap: dict, layout: dict, plan, pr, notes: 
         if rec["ambiguous"]:
             notes.append(f"{', '.join(group)}: placed on the plan as one group, but it fits nearly as well {' or '.join(rec['other'])}. "
                          "Check the position in the GUI")
-        # rooms that images did not join: placed by captured room again, now with the camera height the joined group has
-        if mc.room_hint_cam_height is None:
-            h = pr.cfg.register.route_free_camera_height * rec["scale"]
-            for n in loose:
-                if n not in group and n in layout:
-                    M, hrec = room_hint_section(pr, *secmap[n], plan, log, h_cam=h, size_free=True)
-                    if M is not None:
-                        layout[n] = {**layout[n], "matrix": M, "room_hint": hrec}
     else:
         log(f"attached from images to sections in plan coordinates: {group}")
+    return group, rec
+
+
+def beside_pieces(layout: dict) -> list[list[str]]:
+    """Groups of sections joined to each other by images and put beside the rest (auto_place "beside_group"), first one first."""
+    return [list(g) for g in dict.fromkeys(tuple(e["beside_group"]) for e in layout.values() if e.get("beside_group"))]
 
 
 def _model_points(src, at_most: int = 20000) -> np.ndarray:
@@ -1013,6 +1041,9 @@ def image_seams(names: list[str], secmap: dict, layout: dict, plan, cfg, root: P
         if str(layout[n].get("source", "")).startswith(("auto_images", "auto_layout")):
             layout[n]["seam_image_align"] = {"applied": False, "reason": "already placed from images (auto_place)"}
             continue
+        if layout[n].get("beside_group"):     # moving the first section of a piece alone would break the piece
+            layout[n]["seam_image_align"] = {"applied": False, "reason": "beside the others with the sections joined to it"}
+            continue
         if layout[n].get("pinned"):           # review 12-20: a hand placement was snapped up to 3 m / 20 deg away
             layout[n]["seam_image_align"] = {"applied": False, "reason": "placed by hand (source manual; set "
                                              "\"pin\": false in its layout.json entry to let merge refine it)"}
@@ -1058,7 +1089,17 @@ def image_seams(names: list[str], secmap: dict, layout: dict, plan, cfg, root: P
 def split_sections(names: list[str], plys: dict, layout: dict, secmap: dict, masks: dict, mc, notes: list,
                    log=lambda m: None) -> None:
     """Masks keeping each splat only in the section whose camera centers are horizontally closer
-    (seams.split_owner). Sections without cameras (registration model) cannot own and keep all their splats. layout[n]["split"] gets kept/dropped."""
+    (seams.split_owner). Sections without cameras (registration model) cannot own and keep all their splats. layout[n]["split"] gets kept/dropped.
+    Sections joined to each other but only put beside the rest (beside_group) are split among themselves alone."""
+    pieces = beside_pieces({n: layout[n] for n in names})
+    for g in pieces:
+        own = {n: {**layout[n], "source": "auto_images", "beside_group": None} for n in g}
+        split_sections(g, plys, own, secmap, masks, mc, notes, log)
+        for n in g:
+            if "split" in own[n]:
+                layout[n]["split"] = own[n]["split"]
+    if pieces:
+        names = [n for n in names if not layout[n].get("beside_group")]
     cams = []
     for n in names:
         c = seams.section_cameras(secmap[n][1])

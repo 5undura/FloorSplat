@@ -102,6 +102,7 @@ class Opts:
     # "even": the same with images spread evenly over both videos (a room door halfway along a corridor)
     select: str = "near"
     min_spread: float = MIN_SPREAD # min inlier camera spread (m); lower for "ends" (overlap is only a few metres)
+    features: Path | None = None   # folder to keep each section's features in between pairs ("even" only; not part of the result)
 
 
 def section_source(name: str, paths) -> Source | None:
@@ -342,6 +343,32 @@ def _sha(p: Path) -> str:
     return h.hexdigest()
 
 
+def _extract(colmap, db: Path, folder: Path, tag: str, src: Source, names: list[str], idx, cam: cmodel.Camera, extract_args):
+    """Features of the images idx (one model camera) into db, as <tag>__<image>."""
+    folder.mkdir(parents=True, exist_ok=True)
+    for i in idx:
+        _link(src.image_dir / names[i], folder / f"{tag}__{flat(names[i])}")
+    return colmap("feature_extractor", "--database_path", db, "--image_path", folder,
+                  "--ImageReader.single_camera", "1", "--ImageReader.camera_model", cmodel.CAM_NAMES[cam.model],
+                  *map(str, extract_args))
+
+
+def _side_features(colmap, cache: Path, src: Source, m: cmodel.Model, names: list[str], grp: dict, extract_args) -> Path | None:
+    """COLMAP database with the features of one section's sampled images (named s__<image>), kept in cache: auto_place looks at
+    the same images of a section again for every other section it tries. None = extraction failed."""
+    key = hashlib.sha1(json.dumps([str(src.image_dir), {str(c): [m.cameras[c].model, *(names[i] for i in idx)] for c, idx in grp.items()},
+                                   list(map(str, extract_args))]).encode()).hexdigest()[:16]
+    out, tmp = cache / f"{key}.db", cache / f"{key}_part.db"
+    if out.exists():
+        return out
+    tmp.unlink(missing_ok=True)
+    for c, idx in grp.items():
+        if not _extract(colmap, tmp, cache / f"{key}_cam{c}", "s", src, names, idx, m.cameras[c], extract_args).ok:
+            return None
+    tmp.rename(out)
+    return out
+
+
 # ---------------------------------------------------------------- one pair
 def align_pair(exe: str | None, a: Source, b: Source, MA: np.ndarray, MB: np.ndarray, work: Path, opts: Opts,
                log=lambda m: None, extract_args=(), match_args=(), doors: list | None = None,
@@ -430,19 +457,32 @@ def align_pair(exe: str | None, a: Source, b: Source, MA: np.ndarray, MB: np.nda
             _link(src.image_dir / names[i], dirs["all"] / f"{tag}__{flat(names[i])}")
     db = work / "db.db"
     dbcam: dict[tuple[str, int], int] = {}
-    for tag, m, src, names, grp in (("a", ma, a, na, grpA), ("b", mb, b, nb, grpB)):
+    sides = (("a", ma, a, na, grpA), ("b", mb, b, nb, grpB))
+    if opts.features is not None and opts.select == "even":
+        parts = []
+        for tag, m, src, names, grp in sides:
+            f = _side_features(colmap, opts.features, src, m, names, grp, extract_args)
+            if f is None:
+                return fail(f"feature_extractor failed ({tag})", cache=False)
+            parts.append(work / f"features_{tag}.db")
+            shutil.copyfile(f, parts[-1])
+            with closing(sqlite3.connect(str(parts[-1]))) as c, c:
+                c.execute("UPDATE images SET name = ? || substr(name, 4)", (f"{tag}__",))          # s__x.jpg -> a__x.jpg
+        r = colmap("database_merger", "--database_path1", parts[0], "--database_path2", parts[1], "--merged_database_path", db)
+        if not r.ok:
+            return fail(f"database_merger failed (code {r.code})", cache=False)
+        for f in parts:
+            f.unlink()
+    else:
+        for tag, m, src, names, grp in sides:
+            for c, idx in grp.items():
+                r = _extract(colmap, db, work / f"img_{tag}_cam{c}", tag, src, names, idx, m.cameras[c], extract_args)
+                if not r.ok:
+                    return fail(f"feature_extractor failed ({tag} camera {c}, code {r.code})", cache=False)
+    ids = database.read_images(db)
+    for tag, m, src, names, grp in sides:
         for c, idx in grp.items():
             cam = m.cameras[c]
-            gdir = work / f"img_{tag}_cam{c}"
-            gdir.mkdir()
-            for i in idx:
-                _link(src.image_dir / names[i], gdir / f"{tag}__{flat(names[i])}")
-            r = colmap("feature_extractor", "--database_path", db, "--image_path", gdir,
-                       "--ImageReader.single_camera", "1", "--ImageReader.camera_model", cmodel.CAM_NAMES[cam.model],
-                       *map(str, extract_args))
-            if not r.ok:
-                return fail(f"feature_extractor failed ({tag} camera {c}, code {r.code})", cache=False)
-            ids = database.read_images(db)
             got = {ids.get(f"{tag}__{flat(names[i])}") for i in idx}
             if None in got:
                 return fail(f"images missing from DB (feature extraction failed, {tag} camera {c})")

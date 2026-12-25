@@ -67,6 +67,7 @@ Right = median within 2 m and 10 degrees. The first section of each floor sets t
 - **Leaving out was mostly right**: of the pairs on both floors only 6 have registered cameras within 5 m of each other that look the same way.
 - **A gap in the method**: sections only ever join the group of the first one. On E2_2 the first section touches no other, so the
   others were never tried against each other. The four pairs that share a view, tried alone (`pairs.py`): b and f right (0.13 m, 0.8 degrees, size x1.01), three refused.
+  Built in since: `../place_pieces`. For that change E2_2 is no longer held-out data.
 - **With the plan** the images joined a, b and c of BE_2; the check that a section stays in its captured rooms then threw out b and c, the right one and the
   wrong one. What is left is placement by captured room alone. It goes wrong when a section covers two corridors and only one of them registered (put
   along the other one, 90 degrees), and in straight corridors, which fit both ways round (180 degrees). The rooms were corridor boxes read off the plan (`plan.py`), no doors.

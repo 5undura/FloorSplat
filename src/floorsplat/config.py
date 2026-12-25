@@ -745,7 +745,8 @@ class MergeCfg:
     seam_image_max_change: float = 3.0
     # No floor plan (colmap/auto_place.py): place sections from images alone. Each section is levelled and scaled
     # from camera height (register.route_free_camera_height), then attached to an earlier section by matching images
-    # all over both videos. Sections that attach to nothing are put beside the others with a warning
+    # all over both videos. Sections that attach to nothing are then tried among themselves; those that join are kept
+    # together, and what is left over is put beside the others with a warning
     auto_place: bool = True
     # A section whose images match no placed section: guess positions from its local floor plan (walls, seen-empty space,
     # walked path; colmap/layout_place.py) and run the image alignment again from each guess. Images still decide.

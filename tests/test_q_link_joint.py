@@ -391,6 +391,27 @@ def test_link_retries_broad_when_contact_alignment_is_clustered(tmp_path, monkey
     assert not (pr.link / "full" / "tri1").exists() and (pr.link / "full" / "ba2").exists()
 
 
+def test_link_with_one_stray_matched_image(tmp_path, monkeypatch):
+    """SlugTrails E2_2 h: one image of the section had matches with the placed ones; COLMAP's triangulator aborts below two."""
+    from floorsplat.colmap import rigid_align
+    from floorsplat.stages.link import Link
+    pr = make_two_sections(tmp_path / "p")
+    calls, sizes = [], []
+    base = fake_colmap(pr, calls)
+
+    def run(cmd, log_file=None, **kw):
+        cmd = [str(c) for c in cmd]
+        if cmd[1] == "point_triangulator":
+            sizes.append(len(cm.read_model(Path(cmd[cmd.index("--input_path") + 1])).images))
+        return base(cmd, log_file)
+    monkeypatch.setattr("floorsplat.colmap.runner.run", run)
+    monkeypatch.setattr(rigid_align, "linked_images", lambda db, A, B: {
+        next(nm for nm, (i, _) in sfm_link.database.read_images(db).items() if i in B)})
+    assert Link().run(StageContext(pr, None, None, lambda m: None)).ok
+    assert sizes and min(sizes) >= 2
+    assert "only one image" in json.loads((pr.link / "init_align.json").read_text())["room"]["rigid"][0]["reason"]
+
+
 def test_link_warnings_vs_notes():
     from floorsplat.stages.link import warnings_for
     lc = config.parse({"sections": [{"name": "a"}]}).link

@@ -90,7 +90,8 @@ LingBot) are filled in too; they are only used if you turn them on.
 assumed camera height of 1.4 m (set `register: {route_free_camera_height: 1.6}` if you held it higher). With several
 sections, each one is attached to an earlier one by matching photos from all over both captures, so
 **let consecutive captures overlap** (start the next video where the last one ended). A section that cannot be
-attached is put beside the others with a warning in `report.html`. To move it: with a floor plan, use **Adjust
+attached is put beside the others with a warning in `report.html`; sections that only touch each other are kept
+together and put there as one piece (move only the first one, the rest follows). To move it: with a floor plan, use **Adjust
 position in the building** in the web UI; without one, edit `merged/layout.json` (change that section's
 `matrix_4x4`: its last column is the x, y, z shift in metres; set `"source": "manual"`; it is then kept exactly
 there, add `"pin": false` to let seam image alignment refine a rough placement), then `floorsplat run D:/scan/my_building`.

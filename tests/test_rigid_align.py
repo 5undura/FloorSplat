@@ -164,7 +164,7 @@ def test_link_uses_the_rigid_alignment_before_registering_images(tmp_path, monke
         pr = make_two_sections(tmp_path / f"p{k}")
         calls = []
         monkeypatch.setattr("floorsplat.colmap.runner.run", fake_colmap(pr, calls))
-        monkeypatch.setattr(ra, "linked_images", lambda db, A, B: {"room__x"})
+        monkeypatch.setattr(ra, "linked_images", lambda db, A, B: {"room__x", "room__y"})
         monkeypatch.setattr(ra, "correspondences", lambda *a: {})
         monkeypatch.setattr(ra, "align", lambda *a, rec=rec, **kw: (TRUE_ROOM.copy(), dict(rec)))
         assert Link().run(StageContext(pr, None, None, lambda m: None)).ok
@@ -185,7 +185,7 @@ def test_link_does_not_attach_one_by_one_between_look_alikes(tmp_path, monkeypat
     pr = make_two_sections(tmp_path / "p")
     calls = []
     monkeypatch.setattr("floorsplat.colmap.runner.run", fake_colmap(pr, calls))
-    monkeypatch.setattr(ra, "linked_images", lambda db, A, B: {"room__x"})
+    monkeypatch.setattr(ra, "linked_images", lambda db, A, B: {"room__x", "room__y"})
     monkeypatch.setattr(ra, "correspondences", lambda *a: {})
     two = {"votes": 200, "rival": 180, "images_b": 9, "images_a": 5, "share": 0.52, "spread_m": 1.2, "matches": 400}
     monkeypatch.setattr(ra, "align", lambda *a, **kw: (TRUE_ROOM.copy(), dict(two)))
