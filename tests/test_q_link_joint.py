@@ -764,3 +764,9 @@ def test_analyzer_reproj_reads_only_finite_numbers(monkeypatch, tmp_path):
                            ("Mean reprojection error: nanpx", True, None), ("Mean reprojection error: 0.9px", False, None)):
         monkeypatch.setattr("floorsplat.colmap.runner.run", lambda *a, **k: ToolResult(0 if ok else 1, [text]))
         assert col.analyzer_reproj(tmp_path) == want
+    # one point behind its camera: COLMAP's own mean is useless, the other points' one is not
+    from floorsplat.colmap import model as cm
+    pts = {k: cm.Point3D(k, np.zeros(3), np.zeros(3, np.uint8), e, np.array([[1, 0]])) for k, e in enumerate((0.8, 1.2, 6.7e153))}
+    monkeypatch.setattr(sfm_link.cm, "read_model", lambda d: cm.Model({}, {}, pts))
+    monkeypatch.setattr("floorsplat.colmap.runner.run", lambda *a, **k: ToolResult(0, ["Mean reprojection error: 3.18e+149px"]))
+    assert col.analyzer_reproj(tmp_path) == pytest.approx(1.0)

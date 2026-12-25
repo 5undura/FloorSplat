@@ -91,8 +91,9 @@ def opts_from(cfg) -> sfm_link.LinkOpts:
 
 def warnings_for(rep: dict, lc) -> tuple[list[str], list[str]]:
     """(warnings, notes). Warnings fail the qa link gate; notes are only reported.
-    A weak contact (few shared points; often cameras close through a wall) is a note while the section has another
-    contact with >= min_tracks; a section without any is a warning."""
+    A weak contact (few shared points; often cameras close through a wall) is a note while the section shares
+    >= min_tracks points with another one, at a contact or anywhere (a corridor filmed towards a hall sees it from afar: no
+    point near the spot where the cameras meet, 898 further on); a section without any is a warning."""
     out, notes = [], []
     for n, r in rep.get("sections", {}).items():
         v = r.get("vs_start") or {}
@@ -115,7 +116,10 @@ def warnings_for(rep: dict, lc) -> tuple[list[str], list[str]]:
         for s in (c["a"], c["b"]):
             strong[s] = max(strong.get(s, 0), t)
         if t < lc.min_tracks:
-            notes.append(f"{c['a']}-{c['b']} at {c['xy']}: only {t} shared 3D points (weak contact)")
+            notes.append(f"{c['a']}-{c['b']} at {c['xy']}: only {t} shared 3D points near it (weak contact)")
+    for a, b, k in rep.get("shared_points") or []:
+        for s in (a, b):
+            strong[s] = max(strong.get(s, 0), k)
     for n, r in rep.get("sections", {}).items():
         if len(rep.get("sections", {})) <= 1 or strong.get(n, 0) >= lc.min_tracks:
             continue

@@ -6,6 +6,18 @@ listed under "Upgrading" in that release.
 
 ## [Unreleased]
 
+### Fixed: what a full run on two phone clips showed (no plan, corridor and room, training replaced by a stand-in)
+- A taped `corridor_width` was "not measurable" when doors or pillars leave no pair of facing walls at the middle of the section. It is now
+  measured along the walked path. The message names other ways when that fails too.
+- Link called sections weakly tied, and failed the link check, when their shared 3D points were further than 2.5 m from where the cameras meet
+  (898 shared points in that run). All shared points count now.
+- One 3D point behind its camera made the reported mean reprojection error of link 3e149 px. Such points are left out.
+- `init` run again on a confirmed project (for example after `get-tools`) no longer makes `run` ask for confirmation again.
+- `status` says "report done" when the report is up to date, and lists the link warnings it points to. The registration check says that it also fails
+  for a section split into pieces.
+- Progress lines name the section. A partial registration says which seconds of the video are missing. "None%" in the see-through lines and a
+  printed dict in the register log are gone.
+
 ### Fixed: slow feature matching was stopped after an hour while placing sections
 - Placing sections from images (`auto_place`, seam image alignment) stopped every COLMAP command after 60 minutes, also when it was still
   working. Learned features (`merge.seam_extract_args`) on a CPU take longer than that, and each rerun started over. Now a command is only

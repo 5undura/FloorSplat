@@ -5,7 +5,8 @@ scale.known_length (project.yaml, optional. Without it, merge works as before = 
 estimate):
   - {kind: corridor_width, value_m: 2.41, section: corridor1 (optional), where: [x, y] (optional, floor-plan coords)}
       corridor width = distance between the two facing fitted walls around where (without where: median camera-center
-      spot of that section; without section either: only corridor-shaped sections).
+      spot of that section, and if doors or pillars leave no wall pair there, the median along its walked path; without
+      section either: only corridor-shaped sections).
   - {kind: ceiling_height, value_m: 2.65, section?, where?}
       ceiling height = distance between the fitted floor and ceiling planes (those covering where, else covering the
       camera median spot).
@@ -144,9 +145,16 @@ def ceiling_height(planes, xy) -> dict | None:
     return {"value": gap, "ids": [f.id, c.id]}
 
 
-def measure(entry: dict, sec_planes: dict, sec_ref: dict, current_factor: float) -> dict:
+def width_along(planes, walk) -> dict | None:
+    """corridor_width at every camera position (n, 2) -> the median one. Real walls are found in pieces (doors, pillars,
+    glass), so the middle of the section often has none on one side."""
+    vals = [r for r in (corridor_width(planes, xy) for xy in walk) if r]
+    return sorted(vals, key=lambda r: r["value"])[len(vals) // 2] if vals else None
+
+
+def measure(entry: dict, sec_planes: dict, sec_ref: dict, current_factor: float, walks: dict | None = None) -> dict:
     """Measure one entry in 'pre-correction' reconstruction coords. sec_planes {section: [planes (pre-correction
-    building coords)]}, sec_ref {section: (x, y) camera median}. Returns a copy of entry + {"model_m", "how", "k"} or
+    building coords)]}, sec_ref {section: (x, y) camera median}, walks {section: camera positions (n, 2)}. Returns a copy of entry + {"model_m", "how", "k"} or
     {"error"}."""
     out = {k: v for k, v in entry.items()}
     kind = entry["kind"]
@@ -175,13 +183,18 @@ def measure(entry: dict, sec_planes: dict, sec_ref: dict, current_factor: float)
             if not pl or xy is None:
                 continue
             r = corridor_width(pl, xy) if kind == "corridor_width" else ceiling_height(pl, xy)
+            if r is None and kind == "corridor_width" and entry.get("section") and not entry.get("where"):
+                r = width_along(pl, (walks or {}).get(s, ()))
             if r:
                 vals.append((s, r))
         if kind == "corridor_width" and not entry.get("section") and not entry.get("where"):
             vals = [v for v in vals if is_corridor(v[0], sec_planes[v[0]], sec_ref[v[0]])] or vals     # not the rooms' width
         if not vals:
-            out["error"] = ("not measurable from fitted planes (no wall pair / floor-ceiling pair around that spot; "
-                            "check walls/planes.json or use model_m)")
+            out["error"] = ("not measurable from fitted planes ("
+                            + ("no wall pair around that spot; " + ("" if entry.get("section") else "add section: <name>, ")
+                               + "tape the ceiling height instead, " if kind == "corridor_width"
+                               else "no floor-ceiling pair around that spot; ")
+                            + "check walls/planes.json or use model_m)")
             return out
         if entry.get("where") is not None:
             s, r = min(vals, key=lambda x: x[1]["value"]) if kind == "corridor_width" else vals[0]

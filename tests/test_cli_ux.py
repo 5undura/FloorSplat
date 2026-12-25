@@ -57,6 +57,24 @@ def test_status_ignores_a_stage_that_failed_then_passed(tmp_path, capsys):
     assert "FAILED" not in capsys.readouterr().out
 
 
+def test_status_report_done_and_link_warnings_listed(tmp_path, capsys, monkeypatch):
+    """12-25: a finished project said "report todo" for ever, and "link warnings below" had nothing below."""
+    root = make_project(tmp_path / "p")
+    p = Project(root)
+    p.report.write_text("x", encoding="utf-8")
+    rows = [("s1", "extract", "done"), ("*", "qa", "done"), ("*", "report", "todo")]
+    monkeypatch.setattr(cli, "status", lambda pr: rows)
+    monkeypatch.setattr("floorsplat.stages.qa.qa_state", lambda pr: {
+        "state": "current", "rec": {"gates": {"link": False}, "link_warnings": ["room: link moved it"]}, "ok": False,
+        "failed": ["link"], "matches": True})
+    assert cli.main(["status", str(root)]) == 0
+    out = capsys.readouterr().out
+    assert "report done" in out and "    room: link moved it" in out
+    rows[1] = ("*", "qa", "todo")                     # something is still to do: the report will change
+    assert cli.main(["status", str(root)]) == 0
+    assert "report todo" in capsys.readouterr().out
+
+
 def test_run_result_names_failed_stage_and_log(tmp_path):
     root = make_project(tmp_path / "p")
     p = Project(root)

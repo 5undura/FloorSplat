@@ -461,6 +461,8 @@ class Colmap:
             v = float(m.group(1)) if m else None
         except ValueError:
             return None
+        if v is not None and np.isfinite(v) and v >= cm.BEHIND:      # a point behind its camera: the mean of the others
+            v = cm.read_model(path).mean_reproj_error()
         return v if v is not None and np.isfinite(v) else None
 
 
@@ -749,7 +751,8 @@ def link(sections: list[SectionInput], work: Path, exe: str, opts: LinkOpts,
     except Exception as e:  # noqa: BLE001  (report only)
         rep["reproj_px"] = {"error": str(e)}
     (work / "link.json").write_text(json.dumps(rep, indent=1), encoding="utf-8")
-    log(f"link done: {len(J.images):,} images, {len(J.points):,} points, reprojection {rep['reproj_px']}")
+    px = ", ".join(f"{k} {v:.2f}" if isinstance(v, float) else f"{k} {v or 'not read'}" for k, v in rep["reproj_px"].items())
+    log(f"link done: {len(J.images):,} images, {len(J.points):,} points, reprojection error (px): {px}")
     return rep
 
 

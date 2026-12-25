@@ -335,6 +335,10 @@ def run_all(project: Project, only_section: str | None = None, until: str | None
     ok_all = True
     last_log: list[Callable[[str], None]] = [file_logger(project.logs / "run.log", echo)]
 
+    def say_section(name: str | None) -> None:
+        if hasattr(echo, "section"):         # cli.progress_echo
+            echo.section = name
+
     def check_cancel():
         if cancel is not None and cancel.is_set():
             raise Cancelled
@@ -401,12 +405,14 @@ def run_all(project: Project, only_section: str | None = None, until: str | None
             for sec, paths in project.sections():
                 if only_section and sec.name != only_section:
                     continue
+                say_section(sec.name)
                 for st in [s for s in stages if s.scope == "section"]:
                     log = file_logger(project.logs / f"{sec.name}_{st.name}.log", echo)
                     res = run_one(st, StageContext(project, sec, paths, log))
                     if res is not None and not res.ok:
                         ok_all = False
                         break
+            say_section(None)
             if not ok_all:          # still rebuild the report so it shows this run, not the last good one
                 for st in [s for s in stages if s.name == "report"]:
                     run_one(st, StageContext(project, None, None,

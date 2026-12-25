@@ -192,8 +192,15 @@ def cmd_init(a) -> int:
         if not filled:
             print(f"already exists: {cfg} (no empty tool path could be filled; nothing changed)")
             return 1
+        from . import trust
+        try:                          # tools found by init itself on this PC: a project that was confirmed stays confirmed
+            trusted = project_trusted(Project(root))
+        except (config_mod.ConfigError, OSError):
+            trusted = False
         with open(cfg, "w", encoding="utf-8", newline="") as f:
             f.write(text)
+        if trusted:
+            trust.mark_quiet(root)
         for name in filled:
             print(f"{name:9}: found {found[name]} (was empty, now set)")
         if getattr(a, "images", None) or getattr(a, "video", None):
@@ -502,8 +509,8 @@ def check_lingbot(p: Project, out=print, run_probe: bool = True) -> int:
         Poses().applies(StageContext(p, s, sp, lambda m: None)) for s, sp in p.sections())
     c = lb.check(p.cfg.tools, run_probe=run_probe, base=p.root)
     if not c["configured"] and not needed:
-        out(f"LingBot  : not configured (optional: fast registration, register.mode external; LingBot-Map 2.0 "
-            f"{lb.LICENSE}, or 1.0 {lb.license_of(1)})")
+        out(f"LingBot  : not configured (optional: fast registration, register.mode external; licence "
+            f"{lb.LICENSE} or {lb.license_of(1)})")
         return 0
     ver = c.get("version", 2)
     note = ("research/testing only, no commercial use of results" if ver == 2 else
@@ -539,6 +546,8 @@ def cmd_status(a) -> int:
     fails = [f for f in failed_stages(p, names) if table.get((f.section, f.stage)) == "todo"]
     for f in fails:
         table[(f.section, f.stage)] = "failed"
+    if table.get(("*", "report")) == "todo" and _report_current(p, [k for k, v in table.items() if v == "todo"]):
+        table[("*", "report")] = "done"          # it is written again on every run, so the stage itself never says done
     mark = {"done": "done", "todo": "todo", "stale": "done*", "failed": "FAILED"}
     # stages that apply somewhere (all-skipped columns hidden: off in project.yaml or not applicable to this data)
     sec_rows = [x for x in secs if x != "*"]
@@ -580,6 +589,15 @@ def cmd_status(a) -> int:
     return 0
 
 
+def _report_current(p: Project, todo: list) -> bool:
+    """report.html is there, newer than the final PLY and qa.json, and nothing else is left to run."""
+    try:
+        t = p.report.stat().st_mtime
+        return todo == [("*", "report")] and all(t >= f.stat().st_mtime for f in (p.final_ply(), p.qa_json) if f.exists())
+    except OSError:
+        return False
+
+
 def qa_status_lines(p: Project) -> list[str]:
     """Last lines of `floorsplat status`: one-line qa verdict (same freshness rule as the qa stage), the failed checks
     in plain words with their fix, and where the report is."""
@@ -605,6 +623,8 @@ def qa_status_lines(p: Project) -> list[str]:
             i = info.get(k) or {}
             out.append(f"  failed: {i.get('title', k)} ({k}): {i.get('value', '-')}, needs {i.get('limit', '-')}. "
                        f"{i.get('hint', '')}")
+            if k == "link":
+                out += [f"    {w}" for w in rec.get("link_warnings") or []]
     if p.report.exists():
         out.append(f"report: {p.report}")
     return out
@@ -618,7 +638,8 @@ def _todo(p: Project, section: str | None, until: str | None) -> list[tuple[str,
 
 
 def progress_echo(total: int, out=print):
-    """Prefix run_all log lines with '[2/7 +00:12:34]'. Counter advances on each '<stage>: start' line."""
+    """Prefix run_all log lines with '[2/7 +00:12:34 room1]'. Counter advances on each '<stage>: start' line; run_all
+    sets .section (the same stage runs once per section, and only the log file's name said for which)."""
     t0 = time.time()
     n = [0]
     pat = re.compile(r"\] (\w+): (?:start|시작)$")  # stage start line from stages/base.py (시작 = old logs)
@@ -629,8 +650,9 @@ def progress_echo(total: int, out=print):
         if pat.search(line):
             n[0] += 1
         el = int(time.time() - t0)
-        out(f"[{min(n[0], total) if total else n[0]}/{total} +{el // 3600:02d}:{el % 3600 // 60:02d}:{el % 60:02d}] "
-            f"{clock.sub('', line)}")
+        out(f"[{min(n[0], total) if total else n[0]}/{total} +{el // 3600:02d}:{el % 3600 // 60:02d}:{el % 60:02d}"
+            f"{' ' + echo.section if echo.section else ''}] {clock.sub('', line)}")
+    echo.section = None
     return echo
 
 
@@ -696,7 +718,7 @@ def cmd_run(a) -> int:
         if states and all(x == "skip" for x in states):
             print(f"note: {a.until} is off for this project (or not needed for its data); "
                   f"the stages before it run, {a.until} itself does not")
-    print(f"stages to run ({len(todo)}): " + (", ".join(f"{s}/{st}" for s, st in todo) or "none"))
+    print(f"stages to run ({len(todo)}): " + (", ".join(f"{'building' if s == '*' else s}/{st}" for s, st in todo) or "none"))
     stages = {st for _, st in todo} | ({rerun} if rerun else set())
     miss = missing_tools(p, stages)
     bad_in = missing_inputs(p, todo)

@@ -294,6 +294,11 @@ def section_args(args, name: str, log) -> list[str]:
     return out
 
 
+def _pct(v) -> str:
+    """None: no wall (or floor) plane was found."""
+    return "-" if v is None else f"{v}%"
+
+
 class Train(Stage):
     name = "train"
     uses_gpu = True
@@ -623,15 +628,15 @@ class Train(Stage):
         if see is not None:
             stats["wall_seethrough"] = see
             nv = see.get("novel") or {}
-            ctx.log(f"wall see-through: training views {see['walls_pct']}% / new views wall {nv.get('walls_pct')}% "
-                    f"floor {nv.get('floor_pct')}% (visible cells with coverage < {see['min_cover']:g}; "
-                    f"coverage < {nv.get('strict_cover', 0.9):g}: wall {nv.get('walls_pct_strict')}% "
-                    f"floor {nv.get('floor_pct_strict')}%)")
+            ctx.log(f"wall see-through: training views {_pct(see['walls_pct'])} / new views wall {_pct(nv.get('walls_pct'))} "
+                    f"floor {_pct(nv.get('floor_pct'))} (visible cells with coverage < {see['min_cover']:g}; "
+                    f"coverage < {nv.get('strict_cover', 0.9):g}: wall {_pct(nv.get('walls_pct_strict'))} "
+                    f"floor {_pct(nv.get('floor_pct_strict'))})")
             vr = see.get("vr") or {}
             if vr:
-                ctx.log(f"VR view see-through (plane ±{vr.get('band', 0) * 100:.0f} cm only): wall {vr.get('walls_pct_5')}% "
-                        f"floor {vr.get('floor_pct_5')}% (coverage < 0.9: wall {vr.get('walls_pct_9')}% "
-                        f"floor {vr.get('floor_pct_9')}%)")
+                ctx.log(f"VR view see-through (plane ±{vr.get('band', 0) * 100:.0f} cm only): wall {_pct(vr.get('walls_pct_5'))} "
+                        f"floor {_pct(vr.get('floor_pct_5'))} (coverage < 0.9: wall {_pct(vr.get('walls_pct_9'))} "
+                        f"floor {_pct(vr.get('floor_pct_9'))})")
         if lfo is not None:
             stats["lichtfeld_overrides"] = lfo
         if prep_rec is not None:

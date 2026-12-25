@@ -2,6 +2,8 @@ import json
 import shutil
 from pathlib import Path
 
+import pytest
+
 from floorsplat import cli, schemas
 from floorsplat.project import Project
 from floorsplat.stages.base import run_all, status
@@ -50,6 +52,25 @@ def test_init_again_fills_only_empty_tool_paths(tmp_path, capsys, monkeypatch):
     assert new == old.replace("colmap: null               #", "colmap: 'C:/tools/colmap/COLMAP.bat'  #", 1)
     assert cli.main(["init", str(root)]) == 1                # nothing empty left that was found
     assert "nothing changed" in capsys.readouterr().out
+
+
+@pytest.mark.trust_gate
+def test_init_again_keeps_the_project_confirmed(tmp_path, monkeypatch):
+    """init (no Brush yet) -> get-tools -> init again: `run` must not ask about a program init itself just found."""
+    from floorsplat import tools_detect as td
+    from floorsplat import trust
+    monkeypatch.setenv("FLOORSPLAT_HOME", str(tmp_path / "home"))
+    got = {"colmap": str(tmp_path / "colmap"), "brush": None, "lichtfeld": None}
+    monkeypatch.setattr(td, "find_tools", lambda search: {})
+    monkeypatch.setattr(td, "best", lambda found: got)
+    root, other = tmp_path / "p", tmp_path / "q"
+    assert cli.main(["init", str(root)]) == 0
+    shutil.copytree(root, other)                             # received from someone else: never confirmed here
+    got["brush"] = str(tmp_path / "brush_app")
+    for r, ok in ((root, True), (other, False)):
+        assert cli.main(["init", str(r)]) == 0
+        p = Project(r)
+        assert Path(p.cfg.tools.brush) == tmp_path / "brush_app" and trust.is_trusted(r, p.cfg) == ok
 
 
 def test_init_with_inputs_and_run_needs_tools(tmp_path, capsys, monkeypatch):

@@ -112,6 +112,18 @@ def test_untied_attached_section_is_warned_once():
     assert [x.startswith("b") for x in w].count(True) == 1 and "one piece" in w[-1] + w[0]
 
 
+def test_points_far_from_the_contact_tie_too():
+    """A corridor filmed towards a hall: 898 shared points, none within 2.5 m of where the cameras meet. Not a weak tie."""
+    lc = config.parse({"sections": [{"name": "a"}]}).link
+    ok = {"dxy": [0, 0], "yaw_deg": 0, "scale": 1}
+    rep = {"sections": {"a": {"vs_start": ok, "is_ref": True}, "b": {"vs_start": ok}},
+           "contacts": [{"a": "a", "b": "b", "xy": [0, 0], "tracks": 0}], "shared_points": [["a", "b", 898]]}
+    w, notes = warnings_for(rep, lc)
+    assert not w and "near it" in notes[0]
+    rep["shared_points"] = [["a", "b", 12]]
+    assert len(warnings_for(rep, lc)[0]) == 2
+
+
 def test_one_linked_image_does_not_stop_the_link(tmp_path, monkeypatch):
     """COLMAP's point_triangulator aborts with fewer than two images; one matching image used to end the whole link."""
     from floorsplat.colmap import rigid_align as ra

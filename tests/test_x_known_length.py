@@ -47,6 +47,25 @@ def test_measure_and_combine():
     assert "error" in bad and kl.combine([bad]) is None
 
 
+def test_corridor_width_where_walls_come_in_pieces():
+    """Doors and pillars: no wall pair at the middle of the section, but further along the walk."""
+    pl = [p for p in box_planes(w=1.6) if p.kind == "wall"]
+    long = [p for p in pl if p.size[0] > 5]
+    assert len(long) == 2
+    for p in long:                                                    # 14 m walls, each cut to 5 m at its own end
+        p.size = (5.0, p.size[1])
+    walk = np.stack([np.linspace(-2, 12, 60), np.zeros(60)], 1)
+    e = {"kind": "corridor_width", "value_m": 1.6, "section": "a"}
+    here = [kl.corridor_width(pl, xy) for xy in walk]
+    bad = kl.measure(e, {"a": pl}, {"a": (5.0, 0.0)}, 1.0, {"a": walk})
+    assert not any(here) and "ceiling height instead" in bad["error"]             # never face each other: still not measurable
+    long[1].size = (9.5, long[1].size[1])
+    assert kl.corridor_width(pl, (5.0, 0.0)) is None
+    ok = kl.measure(e, {"a": pl}, {"a": (5.0, 0.0)}, 1.0, {"a": walk})
+    assert ok["model_m"] == pytest.approx(1.6, abs=1e-6)
+    assert "error" in kl.measure({**e, "section": None}, {"a": pl}, {"a": (5.0, 0.0)}, 1.0, {"a": walk})
+
+
 def test_validate():
     names = {"a"}
     assert kl.validate([], names) == [] and kl.validate(None, names) == []

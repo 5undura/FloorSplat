@@ -86,9 +86,13 @@ class Model:
         return len(self.points)
 
     def mean_reproj_error(self) -> float | None:
-        if not self.points:
-            return None
-        return float(np.mean([p.error for p in self.points.values()]))
+        """Mean over the points, px. COLMAP gives a point that ended up behind one of its cameras an error of about 1e154:
+        one such point made the mean of a whole building 3e149 px, so they are left out."""
+        e = [p.error for p in self.points.values() if p.error < BEHIND]
+        return float(np.mean(e)) if e else None
+
+
+BEHIND = 1e6         # px
 
 
 def qvec2rot(q) -> np.ndarray:

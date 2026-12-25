@@ -1004,6 +1004,19 @@ def test_min_registered_frac_config():
             parse({**base, "register": {"min_registered_frac": bad}})
 
 
+def test_missing_spans_say_where_to_film_again(tmp_path, monkeypatch):
+    from types import SimpleNamespace as NS
+    from floorsplat.stages import register as reg
+    names = [f"f_{k:05d}_{3 * k:06d}.jpg" for k in range(100)]
+    for n in names:
+        (tmp_path / n).touch()
+    monkeypatch.setattr(reg.cmodel, "read_images",
+                        lambda d: {k: NS(name=n) for k, n in enumerate(names) if not (k < 12 or 50 <= k < 55 or k >= 70)})
+    assert reg.missing_spans(tmp_path, tmp_path) == f"{names[0]} to {names[11]}, {names[70]} to {names[99]}"
+    (tmp_path / "done.json").write_text(json.dumps({"times_s": {n: k / 10 for k, n in enumerate(names)}}), encoding="utf-8")
+    assert reg.missing_spans(tmp_path, tmp_path) == "0.0 to 1.1 s, 7.0 to 9.9 s"          # 5 missing images: not worth a word
+
+
 def test_partly_registered_rule():
     from floorsplat.stages.register import partly_registered
     assert partly_registered({"frac": 0.5, "split": False}, 0.7)
@@ -1156,9 +1169,11 @@ def test_register_bent_retry_interrupted_starts_mapping_over(tmp_path, monkeypat
     fake = FakeRunner(colmap_handlers())
     monkeypatch.setattr(runner, "run", fake)
     _bends(monkeypatch, 9.0, 2.0)
-    ctx, _ = ctx_of(root)
+    ctx, logs = ctx_of(root)
     assert Register().run(ctx).ok
     assert fake.names() == ["mapper", "mapper", "image_undistorter"]        # features and matches reused
+    text = "\n".join(logs)
+    assert "(the bent result is kept in sparse_fold1_" in text and "using attempt 2 (no bent or misplaced part in it)" in text
     info = json.loads((ctx.paths.colmap / "register.json").read_text(encoding="utf-8"))
     assert [a.get("chosen", False) for a in info["pass2_attempts"]] == [False, True]
 

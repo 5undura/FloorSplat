@@ -442,7 +442,7 @@ def scale_correction(project, secs, on_plan: list[str], layout: dict, log=lambda
     return rec
 
 
-def _known(project, sp: dict, ref: dict, log) -> dict | None:
+def _known(project, sp: dict, ref: dict, log, secs=(), layout=None) -> dict | None:
     from ..colmap import known_length as kl
     entries = project.cfg.scale.known_length or []
     if not entries:
@@ -466,7 +466,14 @@ def _known(project, sp: dict, ref: dict, log) -> dict | None:
                     num is None or abs(float(it["model_m"]) * f - num) < 1e-4 * f):
                 return f
         return cur
-    items = [kl.measure(e, sp, ref, factor(e)) for e in entries]
+    walks = {}
+    for sec, paths in secs:                   # camera positions of the sections a corridor width was taped in
+        C = (_section_cams(paths) if sec.name in sp and any(e.get("kind") == "corridor_width" and e.get("section") == sec.name
+                                                            for e in entries) else None)
+        if C is not None:
+            M = np.asarray(layout[sec.name]["matrix"], float)
+            walks[sec.name] = (C @ M[:3, :3].T + M[:3, 3])[:, :2]
+    items = [kl.measure(e, sp, ref, factor(e), walks) for e in entries]
     for it in items:
         if it.get("error"):
             log(f"warning: tape {it['kind']} {it['value_m']} m: {it['error']}")
@@ -479,7 +486,7 @@ def _known(project, sp: dict, ref: dict, log) -> dict | None:
 def _scale_correction(project, secs, on_plan: list[str], layout: dict, log, sp: dict, ref: dict) -> dict:
     from ..colmap import scale_cue
     from ..space import plan_scale
-    known = _known(project, sp, ref, log)
+    known = _known(project, sp, ref, log, secs, layout)
     if known and known.get("used"):
         out = {"applied": True, "source": "known_length", "factor": known["factor"], "k": known["k"],
                "message": known["message"], "known_length": known}

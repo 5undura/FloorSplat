@@ -401,6 +401,29 @@ def split_photo_cameras(p, db, log) -> dict | None:
     return out
 
 
+def missing_spans(best: Path, frames: Path, least: int = 10, top: int = 3) -> str:
+    """Where the images that are not in the model were filmed ("17.4 to 24.0 s"), so that the user knows what to film again.
+    Runs of `least` or more, longest first; file names where the frames have no times (photo folders)."""
+    names = sorted(f.name for f in frames.iterdir() if f.suffix.lower() in (".jpg", ".jpeg", ".png"))
+    have = {i.name for i in cmodel.read_images(best).values()}
+    try:
+        times = schemas.read_json(frames / "done.json").get("times_s") or {}
+    except (OSError, ValueError, AttributeError):
+        times = {}
+    runs, k = [], 0
+    while k < len(names):
+        e = k
+        while e < len(names) and names[e] not in have:
+            e += 1
+        if e - k >= least:
+            runs.append((k, e - 1))
+        k = max(e, k + 1)
+    runs = sorted(sorted(runs, key=lambda r: r[0] - r[1])[:top])
+    if all(names[k] in times for r in runs for k in r):
+        return ", ".join(f"{times[names[a]]:.1f} to {times[names[b]]:.1f} s" for a, b in runs)
+    return ", ".join(f"{names[a]} to {names[b]}" for a, b in runs)
+
+
 def registered_cover(sparse: Path, n_used: int, n_frames: int) -> dict:
     """{"images", "frames", "frac", "pieces" (image counts of every model under sparse, largest first), "pieces_10"
     (models with >= 10 images), "split"} for register.json "registered" (P14-1)."""
@@ -1236,8 +1259,10 @@ class Register(Stage):
                         f"register.min_registered {min_reg:g}; models: {cover['pieces'][:5]}. " + LOW_REG_FIXES)
         if partly_registered(cover, ctx.project.cfg.register.min_registered_frac):
             low = f"only {n}/{len(frames)} images ({cover['frac']:.0%}) registered"
+            gap = missing_spans(best, p.frames)
+            gap = f" (longest missing: {gap})" if gap else ""
             ctx.log(f"warning: only {n}/{len(frames)} images ({cover['frac']:.0%}) are in the model used; "
-                    f"models: {cover['pieces'][:5]}. The result covers part of the section. Try register.matcher "
+                    f"models: {cover['pieces'][:5]}. The result covers part of the section{gap}. Try register.matcher "
                     "exhaustive (unordered photos), more overlap or splitting into sections, then --rerun register")
         r = colmap(CMD_UNDISTORT, "--image_path", p.frames, "--input_path", best,
                    "--output_path", data, "--output_type", "COLMAP", *undistort_args(rc))
@@ -1777,7 +1802,8 @@ class Register(Stage):
             else:
                 break                                   # fine, or out of retries
             att["moved"] = self._move_attempt(ctx, k + 1)
-            ctx.log(f"mapping again with seed {k + 1}. {again} result {att['moved']}")
+            ctx.log(f"mapping again with seed {k + 1} (the {again} result is kept in "
+                    f"{', '.join(v for v in att['moved'].values() if v)})")
         # pick the best attempt (the last attempt not moved aside is in colmap/sparse)
         done = [i for i, a in enumerate(attempts) if "failed" not in a]
         # folded ones by residual, others in their order (the first one unless a retry is straight)
@@ -1793,7 +1819,9 @@ class Register(Stage):
                     (col / src_name).rename(dst)
         if len(done) > 1:
             ctx.log(f"of {len(attempts)} mapping attempts, using attempt {bi + 1}"
-                    + (" (all folded)" if all(attempts[i].get("folded") for i in done) else ""))
+                    + (" (all folded)" if all(attempts[i].get("folded") for i in done) else
+                       " (it still looks bent or misplaced)" if looks_off(attempts[bi]) else
+                       " (no bent or misplaced part in it)" if any(looks_off(attempts[i]) for i in done) else ""))
         out = outs[bi]
         attempts[bi]["chosen"] = True
         if priors or len(attempts) > 1:
@@ -2119,7 +2147,7 @@ class Register(Stage):
             if old:
                 ctx.log(f"neighbor re-registration off -> pre-re-registration model {base}")
             elif rc.recover_neighbors and not plan_coords(info):
-                ctx.log("neighbor re-registration skipped: model not in floor plan coords (tolerances are in m)")
+                ctx.log("note: neighbor re-registration skipped (it needs a floor plan and route)")
             schemas.write_json(col / INFO, info)
             return info
         for nm in (RECOVER_DIR, DB_RECOVER, SPARSE_RECOVERED):

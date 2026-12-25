@@ -34,6 +34,20 @@ def test_progress_echo():
     assert lines[0].startswith("[1/3 +00:00:0") and lines[2].startswith("[2/3 ")
 
 
+def test_building_stages_are_named_in_the_list(tmp_path, capsys, monkeypatch):
+    root = make_project(tmp_path / "p")
+    monkeypatch.setattr(cli, "_todo", lambda *a: [("*", "merge")])
+    cli.main(["run", str(root), "--until", "merge"])
+    assert "stages to run (1): building/merge" in capsys.readouterr().out
+
+
+def test_progress_lines_name_the_section(tmp_path):
+    root = make_project(tmp_path / "p")
+    lines = []
+    cli.run_all(cli.Project(root), until="extract", echo=cli.progress_echo(1, lines.append))
+    assert any(" s1] extract: " in ln for ln in lines), lines
+
+
 def test_run_shows_plan(tmp_path, capsys):
     root = make_project(tmp_path / "p", colmap=False)
     assert cli.main(["run", str(root), "--until", "register"]) == 2       # refused before any stage runs

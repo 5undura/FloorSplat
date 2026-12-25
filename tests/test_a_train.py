@@ -258,3 +258,8 @@ def test_brush_finetune_growth_keeps_densification_on():
     on = ad.finetune_command("b", Path("d"), Path("o"), p, 30000, 2000, 1e-6, 5e-4, False, eval_split=False, growth=True)
     assert off[off.index("--growth-stop-iter") + 1] == "30000" and "--refine-every" in off
     assert on[on.index("--growth-stop-iter") + 1] == "32000" and "--refine-every" not in on
+
+
+def test_no_wall_plane_reads_as_a_dash_not_none_percent():
+    from floorsplat.stages.train import _pct
+    assert _pct(None) == "-" and _pct(0.0) == "0.0%"

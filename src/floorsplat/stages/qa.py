@@ -158,7 +158,7 @@ def gate_info(pr, rec: dict, folder: str | None = None) -> dict:
         "holdout": (f"{ho['psnr']:.2f} dB" if isinstance(ho.get("psnr"), (int, float)) else "-",
                     f"at least {qc.min_holdout_psnr} dB" if qc.min_holdout_psnr is not None else "off"),
         "registration": (", ".join(rec.get("partly_registered") or []) or "-",
-                         f"at least {100 * pr.cfg.register.min_registered_frac:.0f}% of each section's images"),
+                         f"at least {100 * pr.cfg.register.min_registered_frac:.0f}% of each section's images, in one piece"),
         "placement": (", ".join(rec.get("placed_beside") or []) or "-", "no section only put beside the others"),
         "link": (f"{len(rec.get('link_warnings') or [])} warning(s)", "no warnings"),
     }
