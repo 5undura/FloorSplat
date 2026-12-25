@@ -79,6 +79,26 @@ def test_shared_images_join_two_models(go):
     assert (r["before"], r["after"], r["held"]) == (28, 40, []) and len(cm.read_model(r["model"]).images) == 40
 
 
+def test_shared_image_out_of_place_is_not_merged(go):
+    """SlugTrails PS_2 e: 1 of 13 shared images stood 7.8 m off in the smaller model and was wrong after the merge."""
+    b = part(go.full, 18, 40)
+    for i, move in ((19, 20.0), (20, 0.0)):              # one elsewhere and turned, one only turned
+        im = b.images[i]
+        new = cm.Image(i, np.array([np.cos(0.3), 0, np.sin(0.3), 0]), im.t, 1, im.name, im.xy, im.pid)
+        new.t = -new.R @ (im.center + move)
+        b.images[i] = new
+    seen = []
+
+    class C(Colmap):
+        def __call__(self, *a):
+            if a[0] == "model_merger":
+                seen.append({i.name for i in cm.read_model(arg([str(x) for x in a], "--input_path2")).images.values()})
+            return super().__call__(*a)
+    r = go([part(go.full, 0, 28), b], C(go.full))
+    assert r["after"] == 40 and r["steps"][0]["apart"] == [NAMES[18], NAMES[19]]
+    assert not seen[0] & {NAMES[18], NAMES[19]} and len(seen[0]) == 20
+
+
 def test_models_that_disagree_or_look_wrong_are_not_joined(go, tmp_path):
     parts = [part(go.full, 0, 28), part(go.full, 18, 40, turn_from=23)]     # half of the shared images elsewhere
     c = Colmap(go.full)

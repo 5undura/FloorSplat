@@ -59,21 +59,25 @@ def models_in(sparse: Path) -> list[tuple[Path, cmodel.Model]]:
     return sorted(out, key=lambda t: -len(t[1].images))
 
 
-def agreement(A: cmodel.Model, B: cmodel.Model) -> tuple[int, int]:
-    """(images in both, how many of them lie on each other once B is laid on A)."""
+def agreement(A: cmodel.Model, B: cmodel.Model) -> tuple[int, int, set[str]]:
+    """(images in both, how many of them lie on each other once B is laid on A, the ones that do not)."""
     from .sfm_link import fit_sim3
     a, b = ({im.name: im for im in m.images.values()} for m in (A, B))
     both = sorted(a.keys() & b.keys())
     if len(both) < 3:
-        return len(both), 0
+        return len(both), 0, set()
     C = np.array([a[n].center for n in sorted(a)])
     step = float(np.median(np.linalg.norm(np.diff(C, axis=0), axis=1)))
+    tol = max(AGREE_STEPS * step, 1e-9)
     try:
-        _, rec = fit_sim3([b[n].R for n in both], [b[n].center for n in both], [a[n].R for n in both],
-                          [a[n].center for n in both], rot_tol=AGREE_DEG, pos_tol=max(AGREE_STEPS * step, 1e-9))
+        M, _ = fit_sim3([b[n].R for n in both], [b[n].center for n in both], [a[n].R for n in both],
+                        [a[n].center for n in both], rot_tol=AGREE_DEG, pos_tol=tol)
     except (ValueError, np.linalg.LinAlgError):
-        return len(both), 0
-    return len(both), rec["inliers"]
+        return len(both), 0, set()
+    R = M[:3, :3] / np.cbrt(np.linalg.det(M[:3, :3]))
+    apart = {n for n in both if np.linalg.norm(M[:3, :3] @ b[n].center + M[:3, 3] - a[n].center) >= tol
+             or np.trace(a[n].R @ R @ b[n].R.T) <= 1 + 2 * np.cos(np.radians(AGREE_DEG))}
+    return len(both), len(both) - len(apart), apart
 
 
 def breaks(frames: list[str], models: list[cmodel.Model]) -> list[int]:
@@ -178,7 +182,7 @@ def gather(sparse: Path, frames_dir: Path, db: Path, work: Path, colmap: Callabl
         nonlocal cur_dir, cur, state
         k = 0
         while k < len(rest):
-            n, ok = agreement(cur, rest[k])
+            n, ok, apart = agreement(cur, rest[k])
             if n < MIN_SHARED or not names_of(rest[k]) - names_of(cur):
                 k += 1
                 continue
@@ -189,7 +193,12 @@ def gather(sparse: Path, frames_dir: Path, db: Path, work: Path, colmap: Callabl
             if ok >= AGREE * n and step["fine"]:
                 for d in ("merged", "ba"):
                     (out / d).mkdir(parents=True)
-                r = colmap("model_merger", "--input_path1", cur_dir, "--input_path2", dirs[k], "--output_path", out / "merged")
+                part = dirs[k]
+                if apart:                # model_merger takes the place of a shared image from either model, also a wrong one
+                    part = out / "part"
+                    cmodel.write_model(cmodel.remove_images(rest[k], apart)[0], part)
+                    step["apart"] = sorted(apart)
+                r = colmap("model_merger", "--input_path1", cur_dir, "--input_path2", part, "--output_path", out / "merged")
                 if r.ok and (out / "merged" / "images.bin").exists():
                     r = colmap("bundle_adjuster", "--input_path", out / "merged", "--output_path", out / "ba",
                                "--BundleAdjustment.refine_principal_point", "0")
