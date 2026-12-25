@@ -20,6 +20,7 @@ from ..colmap.runner import move_aside
 from .base import Stage, StageContext, StageResult, settings_diff, settings_record
 
 START = "start.json"
+MIN_BEND_M = 0.10
 
 
 def section_data(paths) -> Path:
@@ -85,7 +86,7 @@ def opts_from(cfg) -> sfm_link.LinkOpts:
                              max_cross_a=lc.max_cross_a, max_cross_b=lc.max_cross_b, covis_k=lc.covis_k,
                              fixed_radius=lc.fixed_radius, max_image_size=lc.max_image_size, min_reg=lc.min_reg,
                              broad_fallback=lc.broad_fallback, ba_gpu=lc.ba_gpu, ba_backend=lc.ba_backend,
-                             keep_work=lc.keep_work)
+                             min_tracks=lc.min_tracks, keep_work=lc.keep_work)
 
 
 def warnings_for(rep: dict, lc) -> tuple[list[str], list[str]]:
@@ -98,9 +99,16 @@ def warnings_for(rep: dict, lc) -> tuple[list[str], list[str]]:
         shift = float(np.hypot(*v.get("dxy", [0, 0])))
         if r.get("weak_init"):
             out.append(f"{n}: link could not attach it (kept the start placement, check it)")
+        elif r.get("untied") and not r.get("pinned"):
+            out.append(f"{n}: shares fewer than {lc.min_tracks} 3D points with the sections around it: placed as one piece, "
+                       "not tied to them")
         if shift > lc.warn_shift_m or abs(v.get("yaw_deg", 0)) > lc.warn_yaw_deg or abs(v.get("scale", 1) - 1) > lc.warn_scale:
             out.append(f"{n}: link moved it {shift:.2f} m, yaw {v.get('yaw_deg', 0):+.1f} deg, scale x{v.get('scale', 1):.3f} "
                        "from the start placement (start was off, or a wrong attachment: check doors)")
+        b = r.get("bend") or {}
+        if not r.get("pinned") and b.get("of_size", 0) > lc.warn_bend and b.get("p90_m", 0) > MIN_BEND_M:
+            out.append(f"{n}: link had to bend it to fit ({b['p90_m']:.2f} m, {b['of_size']:.0%} of its size): it is bent or "
+                       "folded itself, or attached in the wrong place. Look at it before training")
     strong: dict[str, int] = {}
     for c in rep.get("contacts", []):
         t = c.get("tracks", 0)
@@ -111,6 +119,8 @@ def warnings_for(rep: dict, lc) -> tuple[list[str], list[str]]:
     for n, r in rep.get("sections", {}).items():
         if len(rep.get("sections", {})) <= 1 or strong.get(n, 0) >= lc.min_tracks:
             continue
+        if r.get("untied") and not r.get("weak_init") and not r.get("pinned"):
+            continue                # said above
         if n not in strong:     # review 12-20: no contact at all (placed apart, or by hand): nothing to measure
             notes.append(f"{n}: no contact with another section (its tie to the building is not measured)")
         else:
@@ -136,7 +146,7 @@ def same_start(old, new: dict) -> bool:
     return old == new
 
 
-LINK_SKIP = ("enabled", "keep_work", "warn_shift_m", "warn_yaw_deg", "warn_scale", "ba_backend")   # not part of the result
+LINK_SKIP = ("enabled", "keep_work", "warn_shift_m", "warn_yaw_deg", "warn_scale", "warn_bend", "ba_backend")   # not part of the result
 
 
 class Link(Stage):

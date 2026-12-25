@@ -81,6 +81,7 @@ Right = median within 2 m and 10 degrees. The first section of each floor sets t
 
 Link does not repair a wrong start or a folded section: on BE_2 it made things worse, and said so with 12 warnings. On the good pair there was nothing left to gain
 within what the reference can show. Link was stopped on E2_2 as a whole (nothing joined) and with the plan (starts wrong).
+Follow-up on the reason, with a fix and a new warning: [link_trust](../link_trust).
 
 ## Limits
 - Two floors, one walk each, 14 sections. These are counts, not rates. As recorded: BE_2 only, registration only.

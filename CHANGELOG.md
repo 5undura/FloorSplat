@@ -6,6 +6,14 @@ listed under "Upgrading" in that release.
 
 ## [Unreleased]
 
+### Fixed: link let sections pull at each other through a few look-alike points
+- Two sections that share fewer than `link.min_tracks` (50) 3D points are no longer tied in the bundle adjustment, and a section tied to
+  nothing keeps its placement. Before, 10 of 18 such sections changed size by more than 3% (up to 23%), and one bent a right neighbour. In 1 of 19
+  cases the few points had been right and the result is now worse (0.46 instead of 0.17 m) (experiments/link_trust).
+- New warning when link had to bend a section to fit (`link.warn_bend`): held out, 5 of 5 bent and 2 of 5 folded sections, no false alarm in 32. Most
+  folds are still missed.
+- Link no longer stops when fewer than two placed images are near a contact. Existing link results are not redone.
+
 ### Added: warning for a part of a section on the wrong place
 - In look-alike corridors the rest of a video can be laid on another corridor with every image registered. `diagnose` now compares
   images filmed right after each other with the model (`colmap/seam.py`) and names the place. On a corridor floor it was not tuned

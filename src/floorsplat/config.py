@@ -796,7 +796,13 @@ class LinkCfg:
     warn_shift_m: float = 1.0
     warn_yaw_deg: float = 5.0
     warn_scale: float = 0.05
-    min_tracks: int = 50              # a section needs one contact with this many shared 3D points (qa link gate)
+    # warn when bundle adjustment changed a section's own shape: 90th percentile of its cameras' distance from the
+    # registration moved as one piece, as a share of the section's size (and at least 10 cm). Means the section is bent or
+    # folded, or attached in the wrong place (experiments/link_trust)
+    warn_bend: float = 0.03
+    # a section needs one contact with this many shared 3D points (qa link gate). Two sections that share fewer in all are
+    # not tied in the bundle adjustment: a few look-alike points changed a section's size by up to 23%
+    min_tracks: int = 50
     keep_work: bool = False           # keep per-round alignment models / BA intermediates (5th: 46 GB filled C:)
 
 

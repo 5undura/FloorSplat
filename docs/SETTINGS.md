@@ -364,7 +364,8 @@ SfM-level link + whole-building bundle adjustment (stages/link.py, colmap/sfm_li
 | `warn_shift_m` | `1.0` |  | warn (report, qa) when a section moved more than this from the start placement |
 | `warn_yaw_deg` | `5.0` |  | see `warn_shift_m` |
 | `warn_scale` | `0.05` |  | see `warn_shift_m` |
-| `min_tracks` | `50` |  | a section needs one contact with this many shared 3D points (qa link gate) |
+| `warn_bend` | `0.03` |  | warn when bundle adjustment changed a section's own shape: 90th percentile of its cameras' distance from the registration moved as one piece, as a share of the section's size (and at least 10 cm). Means the section is bent or folded, or attached in the wrong place (experiments/link_trust) |
+| `min_tracks` | `50` |  | a section needs one contact with this many shared 3D points (qa link gate). Two sections that share fewer in all are not tied in the bundle adjustment: a few look-alike points changed a section's size by up to 23% |
 | `keep_work` | `false` |  | keep per-round alignment models / BA intermediates (5th: 46 GB filled C:) |
 
 ## `joint`

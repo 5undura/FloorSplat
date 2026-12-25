@@ -23,8 +23,11 @@ Steps (each leaves its result in the work folder; a rerun continues from the las
              not used. Too few agree: image_registrator (3 rounds) -> sim3 from the registered images (rotation vote, then least squares with outliers
              removed). Still not good enough: one retry with broad pairs, else the start placement is kept ("weak").
  5 ba        every image at its placement -> point_triangulator -> bundle_adjuster (intrinsics fixed) ->
-             point_triangulator (more points) -> bundle_adjuster.
- 6 gauge     the final model is fitted back to the reference section's start placement with its images, then each
+             point_triangulator (more points) -> bundle_adjuster. Two sections that share fewer than min_tracks 3D
+             points are not tied: their matches are dropped first. A handful of look-alike points is enough to
+             change the size of a whole section (experiments/link_trust).
+ 6 gauge     the final model is fitted back to the reference section's start placement with its images. Sections not
+             tied to it, directly or through others, go back to their placement of step 4 as one piece. Then each
              section's final similarity is fitted from its images. Writes the building model and layout.json.
 
 COLMAP options are those that ran on COLMAP 4.2.1 (Windows CUDA build, 2026-12) in the experiment. On that build
@@ -36,7 +39,9 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 from collections import deque
+from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -83,6 +88,7 @@ class LinkOpts:
     strong_inliers: int = 50
     strong_spread_m: float = 1.0
     strong_scale_range: tuple = (0.4, 2.5)
+    min_tracks: int = 50              # two sections sharing fewer 3D points are not tied in the full BA (0 = tie all)
     keep_work: bool = False           # False: delete per-round alignment models and BA intermediates (46 GB on 5th)
 
 
@@ -643,12 +649,19 @@ def link(sections: list[SectionInput], work: Path, exe: str, opts: LinkOpts,
         return f"camera model {', '.join(bad)} (Caspar takes {', '.join(sorted(CASPAR_CAMERAS))} only)" if bad else None
 
     F = work / "full"
+    tp = work / "ties.json"
     progress = F / "ba_progress.json"      # backends used so far in an unfinished full BA (resume keeps "Ceres for the rest")
 
     def poses_moved(a: Path, b: Path) -> bool:
         A, B = cm.read_images(a), cm.read_images(b)
         return any(i in B and (np.abs(A[i].q - B[i].q).max() > 1e-9 or np.abs(A[i].t - B[i].t).max() > 1e-9)
                    for i in A)
+
+    def triangulate_init() -> None:
+        shutil.rmtree(F / "tri1", ignore_errors=True)
+        (F / "tri1").mkdir(parents=True)
+        col("point_triangulator", "--database_path", db, "--image_path", img_all, "--input_path", F / "init",
+            "--output_path", F / "tri1", "--clear_points", "1", *TRI_ARGS)
 
     def bundle_adjust(src: Path, dst: Path) -> None:
         """Caspar (COLMAP 4.1+, GPU, only in builds made with CASPAR_ENABLED; the official 4.2.1 Windows zip has
@@ -692,10 +705,19 @@ def link(sections: list[SectionInput], work: Path, exe: str, opts: LinkOpts,
         if progress.exists() and "ceres" in json.loads(progress.read_text(encoding="utf-8")):
             used.append("ceres")           # an earlier try fell back to Ceres: do not ask for Caspar again
         write_init(F / "init", cur, lambda s, nm: True)
-        for d in ("tri1", "ba1", "tri2", "ba2"):
+        for d in ("ba1", "tri2", "ba2"):
             (F / d).mkdir(parents=True, exist_ok=True)
-        col("point_triangulator", "--database_path", db, "--image_path", img_all, "--input_path", F / "init",
-            "--output_path", F / "tri1", "--clear_points", "1", *TRI_ARGS)
+        triangulate_init()
+        if not tp.exists():
+            shared = shared_tracks(cm.read_model(F / "tri1"))
+            tied = [[a, b] for (a, b), k in sorted(shared.items()) if k >= opts.min_tracks]
+            tp.write_text(json.dumps({"shared": [[a, b, k] for (a, b), k in sorted(shared.items())], "tied": tied}),
+                          encoding="utf-8")
+        T = json.loads(tp.read_text(encoding="utf-8"))
+        loose = [f"{a}-{b} ({k})" for a, b, k in T["shared"] if [a, b] not in T["tied"]]
+        if opts.min_tracks > 0 and drop_matches(db, {tuple(x) for x in T["tied"]}) and loose:
+            log(f"link: sections sharing fewer than {opts.min_tracks} points are not tied: {', '.join(loose)}")
+            triangulate_init()
         bundle_adjust(F / "tri1", F / "ba1")
         col("point_triangulator", "--database_path", db, "--image_path", img_all, "--input_path", F / "ba1",
             "--output_path", F / "tri2", "--clear_points", "0", *TRI_ARGS)
@@ -709,7 +731,10 @@ def link(sections: list[SectionInput], work: Path, exe: str, opts: LinkOpts,
 
     # 6 gauge + report
     J = cm.read_model(F / "ba2")
-    rep = gauge_and_report(J, S, start, ref, IA, C)
+    ties = json.loads(tp.read_text(encoding="utf-8")) if tp.exists() else None    # none: BA of an older version
+    rep = gauge_and_report(J, S, start, ref, IA, C, cur, ties["tied"] if ties and opts.min_tracks > 0 else None)
+    if ties:
+        rep["shared_points"] = ties["shared"]
     if not used and (F / "ba_backend.json").exists():   # BA result reused from an earlier run
         used = json.loads((F / "ba_backend.json").read_text(encoding="utf-8"))
     if used:
@@ -726,6 +751,77 @@ def link(sections: list[SectionInput], work: Path, exe: str, opts: LinkOpts,
     (work / "link.json").write_text(json.dumps(rep, indent=1), encoding="utf-8")
     log(f"link done: {len(J.images):,} images, {len(J.points):,} points, reprojection {rep['reproj_px']}")
     return rep
+
+
+def shared_tracks(J: cm.Model) -> dict[tuple[str, str], int]:
+    """(section, section) -> 3D points seen by images of both."""
+    sec_of = {im.id: split_bname(im.name)[0] for im in J.images.values()}
+    out: dict[tuple[str, str], int] = {}
+    for p in J.points.values():
+        ss = sorted({sec_of[int(i)] for i in np.asarray(p.track)[:, 0]})
+        for i, a in enumerate(ss):
+            for b in ss[i + 1:]:
+                out[a, b] = out.get((a, b), 0) + 1
+    return out
+
+
+def drop_matches(db: Path, tied: set[tuple[str, str]]) -> int:
+    """Removes from the DB every match between two sections that are not tied. -> image pairs removed."""
+    mx = rigid_align.MAX_ID
+    with closing(sqlite3.connect(str(db))) as c:
+        sec_of = {i: split_bname(n)[0] for i, n in c.execute("SELECT image_id, name FROM images")}
+        gone = 0
+        for t in ("two_view_geometries", "matches"):
+            try:
+                ids = [p for (p,) in c.execute(f"SELECT pair_id FROM {t}")]
+            except sqlite3.OperationalError:                  # no matching was run
+                continue
+            bad = []
+            for p in ids:
+                a, b = sorted((sec_of[(p - p % mx) // mx], sec_of[p % mx]))
+                if a != b and (a, b) not in tied:
+                    bad.append((p,))
+            c.executemany(f"DELETE FROM {t} WHERE pair_id = ?", bad)
+            gone = max(gone, len(bad))
+        c.commit()
+    return gone
+
+
+def groups(names: list[str], tied: list) -> list[set[str]]:
+    """Sections joined by ties, directly or through others."""
+    out = [{n} for n in names]
+    for a, b in tied:
+        ga, gb = next(g for g in out if a in g), next(g for g in out if b in g)
+        if ga is not gb:
+            ga |= gb
+            out.remove(gb)
+    return out
+
+
+def move_group(J: cm.Model, S: dict, group: set[str], place: dict) -> None:
+    """In place: the images and points of these sections back to their placements, as one piece."""
+    ims = [im for im in J.images.values() if split_bname(im.name)[0] in group]
+    P = {n: poses(S[n].model, place[n]) for n in group}
+    to = [P[n][nm] for n, nm in (split_bname(im.name) for im in ims)]
+    try:
+        M, _ = fit_sim3([im.R for im in ims], [im.center for im in ims], [r for r, _ in to], [c for _, c in to],
+                        rot_tol=5.0, pos_tol=0.5)
+    except ValueError:                                        # a few cameras on one spot: nothing to fit
+        return
+    ids = {im.id for im in ims}
+    pts = {k: p for k, p in J.points.items() if int(np.asarray(p.track)[0, 0]) in ids}
+    move_model(cm.Model({}, {im.id: im for im in ims}, pts), M)
+
+
+def bend(own: dict, J_poses: dict, M: np.ndarray) -> dict:
+    """How far a section's images are from being its own registration moved as one piece: 90th percentile of the
+    distances, in m and as a share of the section's size (farthest camera from the middle)."""
+    s, R, t = plyio.similarity_parts(M)
+    A = np.array([s * R @ own[k][1] + t for k in J_poses])
+    B = np.array([c for _, c in J_poses.values()])
+    size = float(np.linalg.norm(A - A.mean(0), axis=1).max())
+    p90 = float(np.percentile(np.linalg.norm(A - B, axis=1), 90))
+    return {"p90_m": round(p90, 3), "of_size": round(p90 / max(size, 1e-9), 4)}
 
 
 def broad_pairs(n: str, others: list[str], P0, opts: LinkOpts) -> set[tuple[str, str]]:
@@ -830,7 +926,9 @@ def _align_one(n, order, cur, C, S, P0, start, opts, work, col, write_init, matc
         else:
             def near(s, nm):
                 return True
-        write_init(w / "init", {s: cur[s] for s in placed}, near)
+        if write_init(w / "init", {s: cur[s] for s in placed}, near) < 2:
+            rigid_log.append({"rejected": "fewer than 2 placed images near the contacts"})
+            return None, None, 0
         (w / "tri0").mkdir(parents=True, exist_ok=True)
         col("point_triangulator", "--database_path", db, "--image_path", img_all, "--input_path", w / "init",
             "--output_path", w / "tri0", "--clear_points", "1", *TRI_ARGS)
@@ -911,9 +1009,12 @@ def _align_one(n, order, cur, C, S, P0, start, opts, work, col, write_init, matc
     return rec
 
 
-def gauge_and_report(J: cm.Model, S: dict, start: dict, ref: str, IA: dict, C: dict) -> dict:
+def gauge_and_report(J: cm.Model, S: dict, start: dict, ref: str, IA: dict, C: dict, place: dict | None = None,
+                     tied: list | None = None) -> dict:
     """Moves J (in place) so the reference section's images match its start placement, then fits each section's
-    final similarity. Report: per section matrix_4x4, vs_start, fit, weak, cross tracks per contact."""
+    final similarity. Report: per section matrix_4x4, vs_start, fit, weak, bend, cross tracks per contact.
+    tied (pairs of sections): groups without the reference section float in the BA (nothing holds their size or
+    position), so each goes back to place = the placements of step 4."""
     Jp = {im.name: (im.R, im.center) for im in J.images.values()}
     Pr = poses(S[ref].model, start[ref])
     nm = [n for n in Jp if n.startswith(ref + SEP)]
@@ -921,6 +1022,12 @@ def gauge_and_report(J: cm.Model, S: dict, start: dict, ref: str, IA: dict, C: d
                        [Pr[split_bname(n)[1]][0] for n in nm], [Pr[split_bname(n)[1]][1] for n in nm],
                        rot_tol=1.0, pos_tol=0.05)
     move_model(J, G)
+    loose: set[str] = set()
+    if tied is not None and place:
+        for g in groups(list(S), tied):
+            if ref not in g:
+                move_group(J, S, g, place)
+                loose |= g
     Jp = {im.name: (im.R, im.center) for im in J.images.values()}
     rep = {"version": 1, "ref": ref, "order": C["order"], "gauge_fit": gfit, "sections": {}, "contacts": C["contacts"]}
     for n in S:
@@ -943,7 +1050,8 @@ def gauge_and_report(J: cm.Model, S: dict, start: dict, ref: str, IA: dict, C: d
                               "start_matrix_4x4": [[round(float(v), 10) for v in r] for r in start[n]],
                               "vs_start": compare(Mf, start[n]), "fit": ff, "images": len(nm),
                               "weak_init": bool(IA.get(n, {}).get("weak", False)), "is_ref": n == ref,
-                              **({"pinned": True} if S[n].pinned else {})}
+                              "bend": bend(own, {split_bname(x)[1]: Jp[x] for x in nm}, Mf),
+                              **({"untied": True} if n in loose else {}), **({"pinned": True} if S[n].pinned else {})}
     # cross-section tracks near each contact (how strongly sections are tied)
     sec_of = {im.id: split_bname(im.name)[0] for im in J.images.values()}
     for c in rep["contacts"]:
