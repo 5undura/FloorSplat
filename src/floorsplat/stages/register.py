@@ -2193,7 +2193,7 @@ class Register(Stage):
             if old:
                 ctx.log(f"neighbor re-registration off -> pre-re-registration model {base}")
             elif rc.recover_neighbors and not plan_coords(info):
-                ctx.log("note: neighbor re-registration skipped (it needs a floor plan and route)")
+                ctx.log("note: single photos that are left out or look misplaced are not tried again (that needs a floor plan and route)")
             schemas.write_json(col / INFO, info)
             return info
         for nm in (RECOVER_DIR, DB_RECOVER, SPARSE_RECOVERED):

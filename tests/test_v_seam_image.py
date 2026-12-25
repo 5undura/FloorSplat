@@ -304,7 +304,7 @@ def test_merge_uses_image_seam(tmp_path, monkeypatch):
     assert "+seamimg" in b["source"] and b["seam_image_align"]["applied"]
     assert "skipped" in b["seam"] and "level" not in b and b.get("icp") == "skipped: seam-image-aligned"
     assert np.allclose(np.array(b["matrix_4x4"]), np.array(a["matrix_4x4"]) @ np.linalg.inv(E), atol=1e-6)
-    assert "seam_image_align" not in a and any("seam image alignment -> a" in m for m in logs)
+    assert "seam_image_align" not in a and any("fitted to a by its photos" in m for m in logs)
 
 
 def test_merge_image_seam_fallback(tmp_path, monkeypatch):

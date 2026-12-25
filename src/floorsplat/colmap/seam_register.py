@@ -429,7 +429,7 @@ def align_pair(exe: str | None, a: Source, b: Source, MA: np.ndarray, MB: np.nda
                         r["vs_start"] = compare(S, np.linalg.inv(MA) @ MB, MA, CB[ib].mean(0))
                     S, r = _judge(S, r, opts)
                 r["cached"] = True
-                log(f"seam image alignment {b.name} -> {a.name}: reusing previous result ({res_f})")
+                log(f"{b.name}: comparison of its photos with {a.name} already done, reused ({res_f})")
                 return S, {**rec, **r}
         except (ValueError, KeyError, TypeError):
             pass
@@ -439,7 +439,7 @@ def align_pair(exe: str | None, a: Source, b: Source, MA: np.ndarray, MB: np.nda
     clog = work / "colmap.log"
 
     def colmap(*args) -> runner.ToolResult:
-        log(f"seam image alignment {b.name} -> {a.name}: COLMAP {args[0]}")
+        log(f"{b.name}: comparing its photos with {a.name} where they meet (COLMAP {args[0]})")
         return runner.run([exe, *args], log_file=clog, idle=IDLE)
 
     def cause(r: runner.ToolResult) -> str:

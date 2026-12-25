@@ -385,7 +385,7 @@ merge 다음에 세 단계가 더 돈다 (구간 2개 이상).
   - **이음부 사진 맞춤** (12-04, `merge.seam_image_align` 기본 켬, COLMAP 필요, `experiments/real_fixes/RESULTS_seam_image.md`):
     두 구간 카메라가 3 m(`seam_image_dist`) 안으로 가까우면 이음부 사진(구간당 40장까지)을 앞 구간 모델에 COLMAP 으로 붙여 뒤 구간 위치·회전·**크기**를
     바로 구함 (도면 복도 폭이 틀려 생긴 축척 x1.1 도 고침. 합성 이음부 오차 65 cm → 2 cm). 되면 그 구간은 위 벽 선 맞춤·문 ICP 대신 이것.
-    로그 "이음부 사진 맞춤 -> corridor1 (B 사진 34장 중 inlier 34, 잔차 2.4 cm …)", `layout.json sections.<구간>.seam_image_align`
+    로그 "room1: fitted to corridor1 by its photos (34 of 34 agree within 2.4 cm …)", `layout.json sections.<구간>.seam_image_align`
     (`applied`, `resid_cm`, `vs_start` = 시작 배치와 차이). 안 되면 `reason` 에 이유 (사진 부족·잔차 큼·시작 배치와 3 m 넘게 다름 등) 쓰고 예전 방식.
     시작 배치(도면·`layout.json` 행렬·**Adjust position in the building**)는 이음부 사진 고르기에만 쓰므로 대충 1 m 안이면 됨. 걸리는 시간: 이음부마다 수 분.
     임시 파일 `merged\seam_work\` (지워도 됨, 다시 돌리면 같은 입력이면 그 결과를 씀). 끄기 `merge: {seam_image_align: false}`.

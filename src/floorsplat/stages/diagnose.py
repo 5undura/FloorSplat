@@ -870,11 +870,11 @@ class Diagnose(Stage):
             return StageResult(False, f"data_clean build failed: {e} (partial output {old.name if old else '-'})")
         schemas.write_json(p.diagnose, out)
         ctx.log(f"images linked via {how}")
-        return StageResult(True, f"registered {len(m.images)}/{total}, teleports {len(r['teleports'])}, "
-                                 f"rotation jumps {len(rj['spikes']) + len(rj['jumps'])}, excursions {len(ex_cut)}, "
-                                 f"low obs {len(r['low_observations'])}, "
-                                 f"high reproj {len(r['high_reproj_error'])}, "
-                                 f"outside rooms {len(r['outside_space'])}, far from prior {len(r['far_from_prior'])}"
-                                 + (" (dropped: fold)" if pos_ex and folded else "" if pos_ex else " (warn only)")
-                                 + f"; {n} images dropped",
-                           [p.diagnose, clean / "sparse" / "0"])
+        only = "" if pos_ex else " (warning only)"
+        seen = {"position jumps": len(r["teleports"]), "rotation jumps": len(rj["spikes"]) + len(rj["jumps"]),
+                "short excursions": len(ex_cut), "too few matches": len(r["low_observations"]),
+                "poor fit": len(r["high_reproj_error"]), "outside the rooms" + only: len(r["outside_space"]),
+                "far from the route" + only: len(r["far_from_prior"])}
+        found = ", ".join(f"{k} {v}" for k, v in seen.items() if v)
+        return StageResult(True, f"{len(m.images)} of {total} images in the model, {n or 'none'} left out of training"
+                                 + (f". Found: {found}" if found else ""), [p.diagnose, clean / "sparse" / "0"])

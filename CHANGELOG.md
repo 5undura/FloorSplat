@@ -18,6 +18,10 @@ listed under "Upgrading" in that release.
   gives sections that look like one camera a common focal length first: 5.9% became 1.9%, and 9.6% became 0.9%, on the two pairs measured
   (`experiments/link_size`). Off: `link.common_focal: false`, for sections filmed with different phones. A finished link counts as out of date.
 
+### Changed: plainer messages of register, diagnose and merge
+- `diagnose` ends with how many images are in the model and how many are left out of training, and names only what it found. The lines about placing a section
+  by its photos and about single photos that are not tried again say what they mean.
+
 ### Fixed: what a full run on two phone clips showed (no plan, corridor and room, training replaced by a stand-in)
 - A taped `corridor_width` was "not measurable" when doors or pillars leave no pair of facing walls at the middle of the section. It is now
   measured along the walked path. The message names other ways when that fails too.

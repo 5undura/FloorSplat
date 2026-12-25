@@ -334,7 +334,7 @@ def test_register_recover_skipped_when_not_plan_coords(tmp_path, monkeypatch):
     monkeypatch.setattr(runner, "run", fake)
     assert Register().run(ctx).ok
     assert "image_registrator" not in fake.names()
-    assert any("neighbor re-registration skipped" in x for x in logs)
+    assert any("are not tried again" in x for x in logs)
 
 
 def test_register_recover_drops_image_that_moves_away_in_ba(tmp_path, monkeypatch):

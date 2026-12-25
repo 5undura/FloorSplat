@@ -1082,12 +1082,12 @@ def image_seams(names: list[str], secmap: dict, layout: dict, plan, cfg, root: P
                 out[n] = (m, S)
                 layout[n]["seam_image_align"] = rec
                 vs = rec.get("vs_start", {})
-                log(f"{n}: seam image alignment -> {m} ({rec.get('inliers')} inliers of {rec.get('registered_b')} B images, "
-                    f"resid {rec['resid_cm']['rms']} cm / {rec['resid_deg']['median']} deg, vs start {vs.get('shift_m')} m, "
-                    f"rot {vs.get('rot_deg')} deg, scale x{vs.get('scale_ratio')})")
+                log(f"{n}: fitted to {m} by its photos ({rec.get('inliers')} of {rec.get('registered_b')} agree within "
+                    f"{rec['resid_cm']['rms']} cm / {rec['resid_deg']['median']} deg; moved {vs.get('shift_m')} m, turned "
+                    f"{vs.get('rot_deg')} deg, size x{vs.get('scale_ratio')})")
                 break
             tried.append(rec)
-            log(f"{n}: seam image alignment ({m}) rejected: {rec.get('reason')}")
+            log(f"{n}: its photos do not show where it joins {m}: {rec.get('reason')}")
         else:
             layout[n]["seam_image_align"] = {**tried[0], "applied": False,
                                              "tried": [t.get("ref") for t in tried]}

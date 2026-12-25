@@ -402,7 +402,7 @@ If fewer than 90% of extracted photos are used for training, look at the reason 
   - **Seam image alignment** (`merge.seam_image_align`, on by default, needs COLMAP):
     when the cameras of two sections come within 3 m (`seam_image_dist`), seam photos (up to 40 per section) are attached to the previous section's model with COLMAP to get the later section's position, rotation and **scale**
     directly (this also fixes a ×1.1 scale caused by a wrong corridor width in the plan; synthetic seam error 65 cm → 2 cm). When it works, it replaces the wall-line alignment and door ICP above for that section.
-    Log "seam image alignment -> corridor1 (inliers 34 of 34 B photos, residual 2.4 cm …)", `layout.json sections.<section>.seam_image_align`
+    Log "room1: fitted to corridor1 by its photos (34 of 34 agree within 2.4 cm …)", `layout.json sections.<section>.seam_image_align`
     (`applied`, `resid_cm`, `vs_start` = difference from the starting layout). If it fails, `reason` gives why (too few photos, large residual, more than 3 m from the starting layout, etc.) and the old method is used.
     The starting layout (plan, `layout.json` matrix, **Adjust position in the building**) is only used to pick seam photos, so roughly within 1 m is enough. Time: a few minutes per seam.
     Temporary files in `merged\seam_work\` (can be deleted; with the same inputs, a re-run reuses them). To turn off: `merge: {seam_image_align: false}`.
