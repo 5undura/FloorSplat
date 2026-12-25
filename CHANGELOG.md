@@ -17,6 +17,8 @@ listed under "Upgrading" in that release.
   for a section split into pieces.
 - Progress lines name the section. A partial registration says which seconds of the video are missing. "None%" in the see-through lines and a
   printed dict in the register log are gone.
+- `check` says how to get a missing COLMAP or trainer (`get-tools`), and only notes inputs outside a project folder that is confirmed on this PC. The
+  ceiling height comparison says that rooms may really differ.
 
 ### Fixed: slow feature matching was stopped after an hour while placing sections
 - Placing sections from images (`auto_place`, seam image alignment) stopped every COLMAP command after 60 minutes, also when it was still

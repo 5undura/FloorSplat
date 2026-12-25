@@ -104,6 +104,16 @@ def test_photo_matcher_note_none_for_no_photos(tmp_path):
 
 
 # 4, 5 ------------------------------------------------------------------------------------------------------------
+def test_check_says_how_to_get_a_missing_tool(tmp_path, capsys, monkeypatch):
+    root = make_project(tmp_path / "p")
+    monkeypatch.setattr(cli, "missing_tool_hint", lambda n: f"get {n} here")
+    y = root / "project.yaml"
+    y.write_text(re.sub(r"(?m)^(\s+(?:colmap|brush):).*$", r'\1 ""', y.read_text(encoding="utf-8")), encoding="utf-8")
+    assert cli.main(["check", str(root)]) == 1
+    out = capsys.readouterr().out
+    assert "get colmap here" in out and "get brush here" in out
+
+
 def test_unknown_top_level_key_checked_before_empty_sections():
     with pytest.raises(config.ConfigError, match=r'unknown setting "section" \(did you mean "sections"\?\)'):
         config.parse({"section": [{"name": "a", "video": "x"}]})

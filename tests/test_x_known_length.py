@@ -90,6 +90,7 @@ def test_consistency():
     sp["corridor2"] = box_planes(w=3.6, h=2.85, cx=20.0, room="B")
     bad = kl.consistency(sp, ref)
     assert "ceiling height" in bad["warn"] and "corridor width" in bad["warn"]
+    assert bad["warn"].count("fine if the rooms really differ in height") == 1       # rooms may; one corridor's width does not
     rooms = kl.consistency({"room3": box_planes(w=6.0), "corridor1": box_planes(cx=20.0, room="B")},
                            {"room3": (5.0, 0.0), "corridor1": (20.0, 0.0)})
     assert "corridor_width" not in rooms["spread_pct"]                     # room widths are not compared with corridors

@@ -269,7 +269,9 @@ def consistency(sec_planes: dict, sec_ref: dict, tol: float = CONSISTENCY_TOL) -
         if sp > tol:
             warns.append(f"{label} differs {100 * sp:.1f}% across sections ("
                          + ", ".join(f"{s} {v:.2f} m" for s, v in d.items())
-                         + f"; tol {100 * tol:.0f}%): section scales may differ (check seam alignment / scale cues)")
+                         + f"; tol {100 * tol:.0f}%): "
+                         + ("fine if the rooms really differ in height, else " if name == "ceiling_height" else "")
+                         + "section scales may differ (check seam alignment / scale cues)")
     if warns:
         out["warn"] = " / ".join(warns)
     elif out["spread_pct"]:

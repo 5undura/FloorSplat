@@ -351,6 +351,7 @@ def cmd_check(a) -> int:
     unset = "(not set: add the path under tools: in project.yaml)"
     print(f"COLMAP   : {'ok' if has_colmap else 'missing'}  {t.colmap or unset}{extra}")
     if not has_colmap:
+        print(f"  {missing_tool_hint('colmap')}")
         problems.append("COLMAP missing")
     for name, ad in REGISTRY.items():
         exe = getattr(t, name)
@@ -370,6 +371,8 @@ def cmd_check(a) -> int:
             continue
         print(f"{name:9}: {mark}{ver}  {path or unset}" + (f"  {info.message}" if path else ""))
         if used_here and mark != "ok":
+            if mark == "missing":
+                print(f"  {missing_tool_hint(name)}")
             problems.append(f"{name} (train.trainer) {mark}")
     if p.cfg.train.preset not in REGISTRY[p.cfg.train.trainer].presets():
         print(f"unknown preset: {p.cfg.train.preset} (available: {list(REGISTRY[p.cfg.train.trainer].presets())})")
@@ -428,7 +431,9 @@ def cmd_check(a) -> int:
         problems.append("LingBot (register.mode: external)")
     outside = outside_inputs(p)
     if outside:
-        print("warning  : inputs outside the project folder (read from there; check you expect them):")
+        # confirmed on this PC (init with --video does that): only said, not warned about
+        print("note     : inputs outside the project folder (read from there):" if trusted else
+              "warning  : inputs outside the project folder (read from there; check you expect them):")
         for line in outside:
             print(f"  {line}")
     from . import tools_detect as td
