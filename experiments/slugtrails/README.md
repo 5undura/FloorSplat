@@ -111,7 +111,7 @@ What the changes made since give end to end. The first measurement (2026-12-24) 
 | E2_2 h | 104 of 272 | **124** | 0 | 0.03 m |
 | E2_2 c, e, g | registered anew | 500, 563, 383, all | e: 27 images scattered (up to 47 m) | 0.14, 0.31, 0.05 m |
 
-Nine of 14 sections now have 90% or more of their images (before: 7).
+Ten of 14 sections now have 90% or more of their images (before: 7).
 
 **Placement and link: not measured yet.**
 
