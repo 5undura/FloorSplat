@@ -38,6 +38,17 @@ LOOSE = ["--Mapper.abs_pose_min_num_inliers", "15", "--Mapper.abs_pose_min_inlie
          "--Mapper.ba_global_function_tolerance", "1e-7", "--Mapper.ba_local_function_tolerance", "1e-7"]
 
 
+def runs(frames: list[str], old: set[str], now: set[str]) -> list[dict]:
+    """Stretches of MIN_PART or more images that were brought back: first and last image, number."""
+    out: list[list[str]] = [[]]
+    for n in frames:
+        if n in old:
+            out.append([])
+        elif n in now:
+            out[-1].append(n)
+    return [{"from": r[0], "to": r[-1], "images": len(r)} for r in out if len(r) >= MIN_PART]
+
+
 def without(args, given) -> list[str]:
     """Options (name, value, ...) of args that are not in given: COLMAP refuses an option given twice."""
     args = [str(a) for a in args]
@@ -271,6 +282,7 @@ def gather(sparse: Path, frames_dir: Path, db: Path, work: Path, colmap: Callabl
     if len(out.images) - rec["before"] < MIN_PART:       # mapping on moves the whole model: not for a few images
         return {**rec, "skipped": f"only {len(out.images) - rec['before']} images more"}
     rec["left_out"] = sorted(lost)
+    rec["runs"] = runs(frames, names_of(models[0][1]), names_of(out))
     final = work / "model"
     cmodel.write_model(out, final)
     rec.update(model=final, after=len(out.images))

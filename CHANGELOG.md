@@ -11,6 +11,8 @@ listed under "Upgrading" in that release.
   by shared images and adds frames that `extract` had left out around the break (`register.gather_parts`, on by default). In 7 of 11 split sections 20
   to 255 images came back, all within 0.81 m of the reference (ADVIO 13e: 260 -> 363 of 370). It is used only if the images filmed right after each other agree, the
   result is not bent and at least 10 images are gained; the other four stayed as they were (experiments/partial_room).
+- Tried on 26 unseen corridor sections: 7 of 15 split ones got images back, 602 of 627 within 1 m. The size of such a part can be off against the rest (10 to 18% in 3 of
+  10 parts measured), which no check sees; `diagnose` names the part and its seconds.
 - Registration no longer says "the result covers part of the section" when every image is in the model used and COLMAP also left a small second one.
 
 ### Fixed: a joined section came out 6 to 10% wrong in size

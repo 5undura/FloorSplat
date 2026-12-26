@@ -151,6 +151,17 @@ def test_every_image_in_the_model_used_is_not_a_split(tmp_path):
     assert not registered_cover(tmp_path, 40, 40)["split"] and registered_cover(tmp_path, 40, 60)["split"]
 
 
+def test_parts_brought_back_are_named_and_warned_about(go):
+    """SlugTrails BE_0 b: the part came back 18% too small and no check sees it."""
+    from floorsplat.stages import diagnose
+    r = go([part(go.full, 0, 28), part(go.full, 18, 40, shift=3.0)], Colmap(go.full))
+    assert r["runs"] == [{"from": NAMES[28], "to": NAMES[39], "images": 12}]
+    assert gather.runs(NAMES, set(NAMES[5:20]), set(NAMES)) == [{"from": NAMES[20], "to": NAMES[39], "images": 20}]    # 5 images: left out
+    w, = diagnose.size_warning(r["runs"], 30.0)
+    assert "size" in w and f"{NAMES[28]} to {NAMES[39]} (4 to 5 s)" in w
+    assert not diagnose.size_warning([], None) and NAMES[28] in diagnose.size_warning(r["runs"], None)[0]
+
+
 def test_failed_command_keeps_the_model(go):
     assert go([part(go.full, 0, 22)], Colmap(go.full, ok=False))["model"] is None
 

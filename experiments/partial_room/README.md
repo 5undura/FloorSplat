@@ -84,7 +84,7 @@ The limits were chosen on the sections above. Here they are tried on floors that
 - **Fixed whatever comes out**: every limit in `gather.py`. If something fails it is described, not tuned on these sections.
 
 ### Result of the held-out test
-All four floors, 26 sections; 15 had 10 or more images outside the largest model. **7 got images back (627 images): 602 are right, 25 are off, all in BE_1 c.** 1 was left alone and 2 were refused
+All four floors, 26 sections; 15 had 10 or more images outside the largest model. **7 got images back (627 images): 602 are within 1 m and 10 degrees, 25 are off, all in BE_1 c.** 1 was left alone and 2 were refused
 rightly, 2 refused wrongly (41 right images lost), 3 gained nothing or too little. With the fix below, no image that was right before is off afterwards.
 
 | Section | Images before | After | Error before: median / max | Brought back: median / max | Off, before / after | Time added |
@@ -110,8 +110,7 @@ PS_2 a, b and c, BE_0 a, c and e, E2_3 a and b and BE_1 a, b and f came out whol
 other mappings of BE_1 e have 105 of 401 images off, noticed and not tried.
 
 **What is brought back can have the wrong size.** BE_1 c is worse than before by the rule above: 25 images 1.0 to 1.2 m off. The part is right in itself (0.09 m at most) and
-turned by only 2 degrees, but 9.6% too small against the rest, so the error grows along its 11 m. In BE_0 b it is 18.3% (5 m long, 0.92 m at the end); in BE_0 d and E2_3 e 1.0 and 0.5%. It
-hangs on by a few images at a turn, and those do not fix its size. The checks look at the join and at the vertical edges and cannot see it. Not solved here.
+turned by only 2 degrees, but too small against the rest, so the error grows along its 11 m. See the next part. Not solved, but `diagnose` now says so.
 
 **A second fault showed up and is fixed.** The first image of PS_2 e was right before (0.04 m) and stood 7.7 m off afterwards. The smaller model had it too, 7.8 m off on 7 points: the one of the 13
 shared images that did not agree. `model_merger` took its place from there. Now shared images that do not lie on each other are left out of the smaller model before the two
@@ -121,6 +120,25 @@ are merged. No limit was changed for it. The count of agreeing images was also c
 **A third one, only time, is fixed.** E2_3 c took 76 minutes. COLMAP's mapper writes only the model it was told to go on from, but afterwards it started others from the images left,
 and with the lower limits that can take very long. It is now told not to (`--Mapper.multiple_models 0`): 429 s. E2_3 c and BE_1 c run again came out with the same images and the same errors.
 
+## Why the size can be wrong (these floors had been seen by then)
+Size of the parts of 1 m or more against the rest, by the reference: BE_0 b -18.3%, BE_1 g +13.7%, BE_1 c -9.6%; the other seven +0.5 to +2.9% and -1.0 to -2.6% (BE_0 d, E2_3 e, BE_2 a, c, f, E2_2 d twice).
+
+- **Not the focal length** (that was it in `../link_size`): the models of 60 or more images agree within about 1%, before and after.
+- **The size slips while turning nearly on the spot**, over 20 to 40 frames, not at one cut. BE_0 b: about 150 degrees within some 0.7 m. In BE_1 c 30 to 80 points are seen on both sides
+  there. In BE_1 g about half of the error is already inside the largest model, in a turn long before the join.
+
+No signal the program has tells the wrong ones apart:
+
+| Signal | Wrong size: BE_0 b, BE_1 c, BE_1 g | Right size |
+|---|---|---|
+| Uncertainty of the size from the points seen on both sides, worst place at the join | 1.43, 0.86, **0.14%** | BE_0 d 0.31%, E2_3 e 0.05%, BE_2 a **2.94%** (0.8% off) |
+| Fewest points seen on both sides | 109, 29, 281 | BE_0 d 83, E2_3 e 218, BE_2 a 31 |
+| Camera height above the floor, part against rest | -14, -18, +1% | E2_2 d **+14%** (0.4% off), others with a clear floor +3 to +4% |
+| Walking speed, part against rest | -48, -8, -4% | up to -50 and +37%: people do walk faster and slower |
+
+The four others that came back right were not put to the first two tests with their added frames: BE_2 a and BE_1 g already rule out any limit.
+So nothing is refused. `register.json` names the stretches brought back (`gather.runs`), and `diagnose` warns that their size may be off, with the seconds.
+
 ## Limits
 - 9 sections of two corridor buildings and one home, limits chosen on the same ones. The held-out test has three corridor buildings (two of them known, other floors) and no home.
 - A wrong part is only noticed at the places where it was joined, or if it is bent. A model that is wrong without being noticed stays wrong (16b, third attempt).
@@ -129,5 +147,5 @@ and with the lower limits that can take very long. It is now told not to (`--Map
 - Not tried on a GPU or with 4K clips.
 
 ## Again
-`breaks.py` counts the matches between the models of a section, `bring_back.py` runs `gather` on a finished one and compares with the reference. Clips and
+`join_size.py` measures the size of the parts and how firmly the join holds it. `breaks.py` counts the matches between the models of a section, `bring_back.py` runs `gather` on a finished one and compares with the reference. Clips and
 references as in `../corridor` and `../slugtrails`.

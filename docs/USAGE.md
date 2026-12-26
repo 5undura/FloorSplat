@@ -242,6 +242,7 @@ eval.json·stats.json 에 `lichtfeld_overrides` 기록. 비면(기본) 예전 �
   영상에서 바로 이웃한 사진끼리의 매칭이 모델 속 자리와 어긋나면(뒷부분이 비슷하게 생긴 다른 복도에 얹힘) 같은 방법으로 다시 정합 (`experiments/silent_fold`)
 - **빠진 부분 되찾기 (`gather_parts`, 기본 켬)**: 공간·동선 없이 돌릴 때, 빨리 돈 곳에서 모델이 여러 개로 갈라져 영상 일부만 정합되는 일이 많음.
   이때 같은 사진을 가진 모델끼리 합치고, 끊긴 곳 근처에서 빼 두었던 프레임을 더 넣어 이어 봄. 바로 이웃한 사진끼리의 매칭과 맞는 결과만 쓰고, 아니면 처음 것 그대로.
+  되찾은 부분은 나머지와 크기가 다를 수 있음(잰 10곳 중 3곳이 10~18%). `diagnose` 가 몇 초인지 알려 주니 뷰어로 확인할 것.
   한 일은 `register.json` 의 `gather`, 원래 모델들은 `colmap\sparse_parts_<시각>` 에 남음. 끄려면 `gather_parts: false` (`experiments/partial_room`)
 - **잘못 놓인 부분 경고 (diagnose)**: `a part of the section is probably in the wrong place, from <사진> on` = 그 사진부터 뒤가 엉뚱한 곳에 있을 가능성이 큼.
   `nothing holds the section together at <사진> -> <사진>` = 그 앞뒤 사진이 겹치는 게 없어 뒷부분 자리를 믿을 수 없음(맞을 수도 있음). 뷰어로 확인할 것.

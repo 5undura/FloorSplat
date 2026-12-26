@@ -75,7 +75,7 @@ from pathlib import Path
 import numpy as np
 
 from .. import schemas
-from ..colmap import bend, seam
+from ..colmap import bend, gather, seam
 from ..colmap import model as cmodel
 from ..colmap.runner import move_aside
 from ..fsutil import is_dir_link
@@ -580,6 +580,18 @@ def seam_warnings(r: dict, tries: int = 0) -> list[str]:
     return out
 
 
+def size_warning(back: list[dict], fps: float | None) -> list[str]:
+    """Parts register brought back (gather.py): their size against the rest rests on the few images at the join."""
+    if not back:
+        return []
+    def when(r):
+        t = "" if not fps else " ({:.0f} to {:.0f} s)".format(*(gather.number(r[k]) / fps for k in ("from", "to")))
+        return f"{r['from']} to {r['to']}{t}"
+    return ["the size of a part that was brought back may be off against the rest (usually under 3%, but 10 to 18% was seen after a turn "
+            "on the spot): " + ", ".join(when(r) for r in back[:3]) + ". Look in a viewer whether walls and floor go on straight there; if "
+            "not, film that turn again more slowly while walking, or split the video there"]
+
+
 def revisit_check(ctx: StageContext, reg: dict | None) -> dict:
     """Revisit consistency (see module docstring). Returns diagnose.json revisit: {"pairs", "median_px", ..., "blocks",
     "kinds", "warn", "message"} or {"skipped": reason}."""
@@ -723,9 +735,11 @@ class Diagnose(Stage):
             bent = {"skipped": f"check failed: {type(e).__name__}: {e}"}
         try:                    # also for sections without a plan (reg is None there)
             rj = schemas.read_json(p.colmap / "register.json")
-            att, held = rj.get("pass2_attempts") or [], (rj.get("gather") or {}).get("held") or []
+            back = rj.get("gather") or {}
+            att, held, back = rj.get("pass2_attempts") or [], back.get("held") or [], back.get("runs") or []
+            fps = schemas.read_json(p.frames_done).get("fps") if back else None
         except Exception:  # noqa: BLE001
-            att, held = [], []
+            att, held, back, fps = [], [], [], None
         tries = sum("bend" in a for a in att)
         try:
             parts = seam_check(ctx, reg)
@@ -733,7 +747,7 @@ class Diagnose(Stage):
                 parts[k] = [w for w in parts.get(k) or [] if w["before"] not in held]
         except Exception as e:  # noqa: BLE001
             parts = {"skipped": f"check failed: {type(e).__name__}: {e}"}
-        warn += seam_warnings(parts, tries)
+        warn += seam_warnings(parts, tries) + size_warning(back, fps)
         if parts.get("skipped"):
             ctx.log(f"part check skipped: {parts['skipped']}")
         if bent.get("bent"):
