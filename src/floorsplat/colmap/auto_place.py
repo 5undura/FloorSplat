@@ -48,8 +48,10 @@ LAYOUT_MAX_CHANGE = 1.5  # m: the images must agree with the candidate they star
 LAYOUT_MIN_IMAGES = 4    # images enough when they land on the candidate itself (paper_e1 12-23: room3 at 0.08 m had 5 of 6)
 DENSE_MIN_IMAGES = 20    # dense search, image by image alignment: images that must agree (more images = more chance fits)
 RIVAL = 0.5              # another position confirmed by this share of the best one's images = ambiguous
-MIN_SHARE = 0.6          # of the matches must agree when no start placement can be checked: wrong places had up to 0.59,
-                         # right ones at least 0.64 (experiments/false_joins)
+MIN_SHARE = 0.6          # of the matches must agree before images are attached one by one, which joined a look-alike place 32 m off.
+                         # Not for places the vote accepts (RIGID_SHARE): on four unseen floors it stopped no wrong join there and lost
+                         # 2 of 7 right ones (experiments/false_joins)
+SURE_SHARE = 0.7         # joined with a smaller share: warn. Wrong joins of sound sections had 0.51 to 0.66; chosen after the test
 MIN_SPREAD_ENDS = 0.25   # m: the overlap between two videos is often only a few metres of walking
 
 
@@ -377,5 +379,18 @@ def place(names: list[str], sources: dict, exe: str | None, root: Path, opts: se
             f"joined with {', '.join(more)} from images, but no overlapping images with any other section: put beside the "
             "others as one piece. ") + f"Fix it in merged/layout.json: {how}")
         log(f"{head}: WARNING {out[head]['warning']}")
+    for n, o in out.items():
+        if w := unsure_join(o):
+            o["warning"] = f"{w} {o['warning']}" if o.get("warning") else w
+            log(f"{n}: WARNING {w}")
     shutil.rmtree(opts.features, ignore_errors=True)         # only for this call: finished pairs keep their result.json
     return out
+
+
+def unsure_join(rec: dict) -> str | None:
+    """A place found by images on which only part of the matches agree: right ones are among them, and look-alike ones."""
+    share = ((rec.get("seam") or {}).get("rigid") or {}).get("share")
+    if share is None or share >= SURE_SHARE or not rec.get("ref"):
+        return None
+    return (f"joined to {rec['ref']} from images, but only {share:.0%} of the matches agree on this place. It may be another place that "
+            "looks the same (corridor, stairwell): look in a viewer before training.")

@@ -121,10 +121,14 @@ The 60% was chosen after seeing all the joins above. Here it is tried on floors 
 (BE_2, where the limit was chosen): the share does not decide in that range. The highest wrong share of a join is 66%, the lowest right one 54%.
 So the limit does not hold up. Few pairs touch at all (7 right, 1 wrong), all from one data set.
 
+**What the program does since (2026-12-26):** a place that the vote accepts is used from 50% again, with a warning below 70% to look at it in a viewer. All wrong joins of sound sections so far (51, 57
+and 66%) get the warning, and so would the two right ones lost above. 70% was chosen after seeing this, so it only warns. Attaching images one by one, which joined BE_2 a and d 32 m off after the vote
+had refused them, stays closed below 60%.
+
 ## Limits
 - Two wrong joins between sound sections, both in one building. Rates for other buildings can differ.
 - The share says nothing about folded sections and nothing about a copy of a room that matches completely.
-- Only placing without a start uses the limit. Link and the floor-plan search check against a start placement and keep 50%.
+- Only placing without a start uses the limit and the warning. Link and the floor-plan search check against a start placement and keep 50%.
 - The runs of `fallback.py` were made with the limit inside the vote; the 60-image run of BE_2 a with d was repeated with the final code.
 
 ## Repeat

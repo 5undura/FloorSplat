@@ -48,7 +48,7 @@ train: {trainer: brush, preset: default}     # 고화질: trainer: lichtfeld
 
 **도면 없이 (12-15, `merge.auto_place` 기본 켬)**: 구간마다 수평·바닥 z = 0·카메라 높이(기본 1.4 m, `register.route_free_camera_height`)로 크기를 맞추고,
 둘째 구간부터 앞 구간에 영상 전체에서 고르게 뽑은 사진을 맞춰 붙임. 그래서 **다음 영상은 앞 영상이 끝난 곳에서 시작해 몇 m 겹치게** 찍으면 됨.
-못 붙은 구간은 옆에 두고 report 에 경고. 화면의 **Adjust position in the building**(건물 안 위치 손보기)은 도면이 있어야 나오므로, 도면이 없으면 `merged\layout.json` 에서 옮김: 그 구간 항목의 `matrix_4x4`(구간 -> 건물, 4×4, z 위; 마지막 열이 x, y, z 이동, 미터)를 고치고 `"source": "manual"` 로 바꾼 뒤 `floorsplat run <프로젝트>` (merge 가 수정을 알아챔; link 와 뒤 단계는 그 뒤에 다시 돔). 그 자리에 그대로 두니, 대충 놓았으면 `"pin": false` 를 더해 이음부 사진 맞춤이 다듬게 함. 비슷하게 생긴 복도끼리는 매칭의 60% 이상이 한 자리로 모일 때만 붙임(`experiments/false_joins`). 공개 영상 3종으로 시험했고, 그래도 잘못 붙을 수 있으니 뷰어로 확인할 것.
+못 붙은 구간은 옆에 두고 report 에 경고. 화면의 **Adjust position in the building**(건물 안 위치 손보기)은 도면이 있어야 나오므로, 도면이 없으면 `merged\layout.json` 에서 옮김: 그 구간 항목의 `matrix_4x4`(구간 -> 건물, 4×4, z 위; 마지막 열이 x, y, z 이동, 미터)를 고치고 `"source": "manual"` 로 바꾼 뒤 `floorsplat run <프로젝트>` (merge 가 수정을 알아챔; link 와 뒤 단계는 그 뒤에 다시 돔). 그 자리에 그대로 두니, 대충 놓았으면 `"pin": false` 를 더해 이음부 사진 맞춤이 다듬게 함. 매칭의 절반 이상이 한 자리로 모일 때만 붙이고, 70% 미만이면 `joined to ... but only ..% of the matches agree` 경고: 비슷하게 생긴 다른 복도나 계단일 수 있으니 학습 전에 뷰어로 확인(맞는 경우도 많음, `experiments/false_joins`). 공개 영상 3종으로 시험했고, 그래도 잘못 붙을 수 있으니 뷰어로 확인할 것.
 
 학습기 옵션 덧붙이기 (`train.extra_args`, 이름은 `--help` 로 확인한 것만): 예 `train: {trainer: lichtfeld, extra_args: ["--bg-mode=random"]}` — 같은 이름 기본 옵션(`--bg-mode=modulation`)은 빠지고 이게 씀.
 

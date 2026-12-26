@@ -43,6 +43,11 @@ listed under "Upgrading" in that release.
   working. Learned features (`merge.seam_extract_args`) on a CPU take longer than that, and each rerun started over. Now a command is only
   stopped after 60 minutes without any output, and the log says so instead of "code -9".
 
+### Added: a warning for sections joined at a place that may only look the same
+- Without a floor plan a section is joined when at least half of the matches agree on one place. Below 70% `merge` now warns to look at it before training: wrong joins
+  had 51 to 66%, but right ones are among them. Refusing below 60% was tried on four unseen floors: it stopped no wrong join and lost 2 of 7 right ones
+  (experiments/false_joins). Images are no longer attached one by one when fewer than 60% agree; that way had joined two sections 32 m off.
+
 ### Fixed: link let sections pull at each other through a few look-alike points
 - Two sections that share fewer than `link.min_tracks` (50) 3D points are no longer tied in the bundle adjustment, and a section tied to
   nothing keeps its placement. Before, 10 of 18 such sections changed size by more than 3% (up to 23%), and one bent a right neighbour. In 1 of 19

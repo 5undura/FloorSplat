@@ -103,7 +103,7 @@ class Opts:
     # "even": the same with images spread evenly over both videos (a room door halfway along a corridor)
     select: str = "near"
     min_spread: float = MIN_SPREAD # min inlier camera spread (m); lower for "ends" (overlap is only a few metres)
-    min_share: float = 0.0         # least share of agreeing matches, on top of RIGID_SHARE; below it the pair is refused outright, see low_share
+    min_share: float = 0.0         # least share of agreeing matches for attaching images one by one, see low_share
     features: Path | None = None   # folder to keep each section's features in between pairs ("even" only; not part of the result)
 
 
@@ -760,7 +760,7 @@ def _judge(S: np.ndarray, r: dict, opts: Opts) -> tuple[np.ndarray | None, dict]
         why.append(f"residual RMS {r['resid_cm']['rms']} cm > {100 * opts.max_resid:g}")
     if r["spread_m"] < opts.min_spread:
         why.append(f"camera spread {r['spread_m']} m < {opts.min_spread}")
-    if low_share(r.get("rigid") or {}, opts):                   # also results saved before this check
+    if r.get("method") != "rigid" and low_share(r.get("rigid") or {}, opts):        # also results saved before this check
         why.append(low_share(r["rigid"], opts))
     if vs and vs["shift_m"] > opts.max_change:
         why.append(f"seam off start placement by {vs['shift_m']} m > {opts.max_change}")
