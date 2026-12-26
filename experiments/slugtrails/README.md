@@ -114,15 +114,16 @@ What the changes made since give end to end. The first measurement (2026-12-24) 
 Ten of 14 sections now have 90% or more of their images (before: 7).
 
 ### Placement without a plan
-| BE_2 | 2026-12-24 | 2026-12-26 | Why it differs |
-|---|---|---|---|
-| a | sets the frame | same | |
-| b | right, 0.69 m, 0.2 degrees | right, 0.39 m, 0.7 degrees, size x1.03 (its folded end still 19.0 m) | a is longer now; with one run each this can also be chance |
-| c | **wrong, 18.8 m, no warning** | left out, with a warning | the 60% limit: 54% of the matches agreed (51% to 52% before). Its 156 images more did not help |
-| d | left out | left out | tried at the same wrong place as in `../false_joins` (57%), refused by the limit |
-| e, f | left out | left out | f has all its images now, but touches no other section |
+The limit was changed once more during this test: refusing below 60% had not held up on unseen floors (`../false_joins`). Since `615d90e` a place the
+vote accepts is used from 50% again, with a warning below 70%; attaching images one by one stays closed below 60%. All values are for that program, on the pair results saved before.
 
-BE_2: 1 right, 4 left out with a warning, **0 wrong** (before 1, 3, 1).
+| BE_2 | 2026-12-24 | 60% limit (in between, not in use) | Now | Why it differs |
+|---|---|---|---|---|
+| a | sets the frame | same | same | |
+| b | right, 0.69 m | right, 0.39 m | **right, 0.39 m, 0.7 degrees**, warned: 24% agree (its folded end still 19.0 m) | a is longer now, or chance: one run each. New warning |
+| c | **wrong, 18.8 m, no warning** | left out | **wrong, 18.8 m, warned: 54%** | the warning. Its 156 images more did not help |
+| d | left out | left out | **wrong, 32.8 m, 91 degrees, warned: 56%** | worse. It joins the longer a in the first search now; the two do not touch |
+| e, f | left out | left out | left out | f has all its images now, but touches no other section |
 
 **E2_2, the plan and link: not measured yet.**
 
