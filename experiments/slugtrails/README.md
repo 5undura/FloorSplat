@@ -122,7 +122,7 @@ vote accepts is used from 50% again, with a warning below 70%; attaching images 
 | a | sets the frame | same | same | |
 | b | right, 0.69 m | right, 0.39 m | **right, 0.39 m, 0.7 degrees**, warned: 24% agree (its folded end still 19.0 m) | a is longer now, or chance: one run each. New warning |
 | c | **wrong, 18.8 m, no warning** | left out | **wrong, 18.8 m, warned: 54%** | the warning. Its 156 images more did not help |
-| d | left out | left out | **wrong, 32.8 m, 91 degrees, warned: 56%** | worse. It joins the longer a in the first search now; the two do not touch |
+| d | left out | left out | **wrong, 32.8 m, 91 degrees, warned: 56%** | worse, cause not isolated. The two do not touch. `../false_joins` got a wrong join of the same pair (32 m) with the shorter a too, so the longer a is not the reason |
 | e, f | left out | left out | left out | f has all its images now, but touches no other section |
 
 | E2_2 | 2026-12-24 | Now | Why it differs |
@@ -137,7 +137,7 @@ vote accepts is used from 50% again, with a warning below 70%; attaching images 
 | 2026-12-24 | 12 | 1 | 10 | 0 | 1 |
 | Now | 12 | **2** (one of them warned) | 8 | 2 | **0** |
 
-One more right, one more wrong, and no wrong one goes unnoticed. The part of the videos brought back led to no right join here; it made one wrong one possible (d).
+One more right, one more wrong, and no wrong one goes unnoticed. The part of the videos brought back led to no right join here.
 
 ### Placement with the plan
 | BE_2 | 2026-12-24, horizontal | Now, horizontal | Turned by | Size against the truth |
