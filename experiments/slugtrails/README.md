@@ -4,6 +4,9 @@
 1 of 12 sections right, 1 wrong (18.8 m, without a warning) and left 10 beside the others with a warning. With a floor plan 2 of 14 were
 right.** Nothing was tuned on this data: it is a held-out test, no limit was changed because of it and the failures stay as they are.
 
+**Again on 2026-12-26 with the program changed since (no longer held-out): without a plan 2 right, 8 left out, 2 wrong, both with a warning. With a plan 1 of 14 right; 12 are turned the right way now
+(before: 3), but nearly all come out too small. No wrong place goes without a warning any more (before: 1 and 8). [Details](#again-with-the-program-of-2026-12-25-written-down-before-measuring)**
+
 ## What this is, and is not
 - One continuous walk per floor, cut into sections afterwards. **That is easier than filming every section separately**: same camera, same
   minute, same light, same people. It says nothing about videos from different days or phones.
@@ -84,10 +87,10 @@ within what the reference can show. Link was stopped on E2_2 as a whole (nothing
 Follow-up on the reason, with a fix and a new warning: [link_trust](../link_trust).
 
 ## Again with the program of 2026-12-25 (written down before measuring)
-What the changes made since give end to end. The first measurement (2026-12-24) used commit `1a035c2` or shortly before; this one uses `7724726`. The old values above stay.
+What the changes made since give end to end. The first measurement (2026-12-24) used commit `1a035c2` or shortly before; this one started with `7724726` and ended with `615d90e`. The old values above stay.
 
 - Same 14 sections, same turns left out, same clips, same reference, same rule: **right = median within 2 m and 10 degrees** (horizontal with a plan). No limit is changed because of the result.
-- The changes that can matter here: (1) `gather_parts` brings back the part of a video outside the largest model, (2) 60% of the matches must agree (was 50%), (3) sections that
+- The changes that can matter here (as planned; (2) was changed again during the test, see below): (1) `gather_parts` brings back the part of a video outside the largest model, (2) 60% of the matches must agree (was 50%), (3) sections that
   touch each other but not the first one form a piece of their own, (4) the plan search tries every place, turn and size and warns when another fits as well, (5) link: sections with few
   shared points no longer pull, one focal length per camera, (6) checks for bent and misplaced parts.
 - **This is no longer held-out data**: (1), (2) and (3) were developed or checked on these two floors. The result says what the changes do on the cases they were made for, not how often they help elsewhere.
@@ -157,7 +160,32 @@ One more right, one more wrong, and no wrong one goes unnoticed. The part of the
 - The wrong image joins of c and d were thrown out by the check that a section stays in its captured rooms. The right one (b) stayed.
 - Adding the plan to a project whose merge is finished does not make merge run again (`stages to run (0)`): `--rerun merge` is needed. Here merge was started afresh on the saved pair results.
 
-**E2_2 with the plan, and link: not measured yet.**
+| E2_2 | 2026-12-24, horizontal | Now, horizontal | Turned by | Size against the truth |
+|---|---|---|---|---|
+| a | **right, 1.3 m**, 2 degrees | **9.3 m**, warned | 2 degrees | x0.63 |
+| b | **right, 1.6 m**, 2 degrees | **7.4 m**, warned | 2 degrees | x0.62 |
+| c | 5.0 m, 3 degrees, warned | 13.7 m, warned | 3 degrees | x0.62 |
+| d | 20.2 m, 90 degrees | **right, 1.8 m**, warned | 3 degrees | x0.64 |
+| e | 30.5 m, 180 degrees, warned | 2.4 m, warned | 2 degrees | x0.88 |
+| f | 4.3 m, 180 degrees | 5.9 m, warned | 2 degrees | x0.62 |
+| g | 17.3 m, 180 degrees, warned | 12.4 m, warned | 180 degrees | x0.62 |
+| h | 15.0 m, 90 degrees | 2.1 m, warned | 3 degrees | x0.65 |
+
+- **Worse for a and b, which were right before.** The same thing as on BE_2: b and f, joined by images, are shrunk to 0.69 on 30% of the wall points, and the others are placed again with a camera height of 0.97 m.
+  In the first round a had 1.01 times the true size. On 2026-12-24 nothing was joined on this floor, so there was no group size to pass on. So a right image join (b with f) made the floor worse.
+- Better: d right, e and h just over 2 m, 7 of 8 turned the right way (before: 3).
+- Seen as well: the size differences are reported (ceiling height 28%, corridor width 40% apart), but not their cause.
+
+| With the plan, both floors | To place | Right | Left out | Wrong, with a warning about the position | Wrong, without one |
+|---|---|---|---|---|---|
+| 2026-12-24 | 14 | 2 | 0 | 4 | 8 |
+| Now | 14 | 1 (warned) | 0 | 13 | **0** |
+
+**12 of 14 sections are now turned the right way (before: 3), but 13 of 14 are too small, 0.52 to 0.69 times the true size.** All 14 carry a warning, so the warning no longer
+tells right from wrong here. The next thing to look at is the size passed on from a joined group; not changed or tested in this test.
+
+### Link
+Not measured again: the runs were stopped when this test was closed.
 
 ## Limits
 - Two floors, one walk each, 14 sections. These are counts, not rates. As recorded: BE_2 only, registration only.
