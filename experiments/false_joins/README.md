@@ -66,6 +66,21 @@ The 60% was chosen after seeing all the joins above. Here it is tried on floors 
   the images) are counted apart.
 - **Fixed whatever comes out**: 60% of the matches, 30 matched points.
 
+### Result so far: PS_2 (6 sections, 30 searches)
+**On this floor the limit did only harm: it stopped no wrong join and lost one of the two right ones.**
+
+| | Joined with 50% | Joined with 60% | Share of the matches at places with 30 or more points |
+|---|---|---|---|
+| Right places | 4 searches (2 pairs) | **2 (1 pair)** | 54, 60 (59.6), 84, 86% |
+| Wrong places, sound sections | 0 | 0 | 46, 66% |
+| Wrong places, one section folded (d) | 0 | 0 | 14, 15% |
+
+- **Lost**: b and c, 0.2 m off, refused at 60 images (91 points, 59.6%) and at 150 (220 points, 53.7%). Neither the least number of points nor a second place (20 and 32 points) spoke against it.
+- **The highest wrong share, 66%, is above the lost right ones**: a and c, 47 points, 40 m off. The limit lets it pass; it was refused because the matched images stand within 7 cm.
+- So right (74% and up before) and wrong (57% and down) overlap here: no share separates them on this floor.
+- d and e touch, but d is folded (32 of 221 images off) and does not join either way.
+- One floor, two pairs that touch and look the same way. BE_0, E2_3 and BE_1 are open.
+
 ## Limits
 - Two wrong joins between sound sections, both in one building. Rates for other buildings can differ.
 - The share says nothing about folded sections and nothing about a copy of a room that matches completely.
