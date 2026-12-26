@@ -83,7 +83,7 @@ The limits were chosen on the sections above. Here they are tried on floors that
   more images off than before, wrong if not.
 - **Fixed whatever comes out**: every limit in `gather.py`. If something fails it is described, not tuned on these sections.
 
-### Result so far: PS_2 and BE_0
+### Result so far: PS_2, BE_0, E2_3 and BE_1 a to f
 | Section | Images before | After | Error before: median / max | Brought back: median / max | Off, before / after | Time added |
 |---|---|---|---|---|---|---|
 | PS_2 e, method as planned | 201 of 268 | **268** | 0.05 / 0.08 m | 0.07 / 0.09 m | 0 / **1** | 98 s |
@@ -91,14 +91,30 @@ The limits were chosen on the sections above. Here they are tried on floors that
 | PS_2 f, with the fix, unseen | 267 of 422 | **422** | 0.05 / 0.13 m | 0.04 / 0.10 m | 0 / 0 | 138 s |
 | BE_0 b, with the fix, unseen | 237 of 408 | **338** | 0.03 / 0.06 m | 0.38 / **0.92 m** | 0 / 0 | 268 s |
 | BE_0 d, with the fix, unseen | 180 of 246 | **246** | 0.05 / 0.10 m | 0.06 / 0.12 m | 0 / 0 | 78 s |
+| E2_3 e, with the fix, unseen | 337 of 429 | **416** | 0.08 / 0.13 m | 0.04 / 0.11 m | 0 / 0 | 352 s |
+| BE_1 c, with the fix, unseen | 305 of 407 | **387** | 0.06 / 0.16 m | 0.72 / 1.19 m | 0 / **25** | 161 s |
+| BE_1 d | 404 of 455 | same | 0.07 / 0.22 m | refused, rightly: 32 of 51 off | 0 / 0 | 243 s |
+| E2_3 g | 153 of 321 | same | 0.02 / 0.14 m | refused, rightly: 44 of 121 off | 0 / 0 | 359 s |
+| E2_3 d | 598 of 670 | same | 0.15 / 0.31 m | refused, wrongly: 31 images, 0 off (0.23 m) | 0 / 0 | 256 s |
+| E2_3 f | 388 of 398 | same | 0.08 / 0.18 m | refused, wrongly: 10 images, 0 off (0.13 m) | 0 / 0 | 195 s |
+| E2_3 c | 129 of 219 | same | 0.02 / 0.04 m | only 8 images more, left | 0 / 0 | 4,578 s, now 429 s |
+| BE_1 e | 401 of 423 | same | 0.05 / 0.11 m | nothing gained | 0 / 0 | 55 s |
 | PS_2 d | 221 of 371 | same | 0.07 / 3.04 m | not tried, rightly: 32 images are off already, and it was noticed | 32 / 32 | 5 s |
 
-PS_2 a, b and c and BE_0 a, c and e came out whole. In BE_0 b the part brought back is close to the 1 m limit and 70 images are still missing. The two other mappings of d are the same as d (32 and 36 off, not tried).
+PS_2 a, b and c, BE_0 a, c and e, E2_3 a and b and BE_1 a, b and f came out whole or miss fewer than 10 images. In BE_0 b 70 images are still missing. The two other mappings of PS_2 d are the same as d (32 and 36 off, not tried). Two
+other mappings of BE_1 e have 105 of 401 images off, noticed and not tried.
 
-**It showed a fault.** The first image of e was right before (0.04 m) and stood 7.7 m off afterwards. The smaller model had it too, 7.8 m off on 7 points: the one of the 13
+**What is brought back can have the wrong size.** BE_1 c is worse than before by the rule above: 25 images 1.0 to 1.2 m off. The part is right in itself (0.09 m at most) and
+turned by only 2 degrees, but 9.6% too small against the rest, so the error grows along its 11 m. In BE_0 b it is 18.3% (5 m long, 0.92 m at the end); in BE_0 d and E2_3 e 1.0 and 0.5%. It
+hangs on by a few images at a turn, and those do not fix its size. The checks look at the join and at the vertical edges and cannot see it. Not solved here.
+
+**A second fault showed up and is fixed.** The first image of PS_2 e was right before (0.04 m) and stood 7.7 m off afterwards. The smaller model had it too, 7.8 m off on 7 points: the one of the 13
 shared images that did not agree. `model_merger` took its place from there. Now shared images that do not lie on each other are left out of the smaller model before the two
 are merged. No limit was changed for it. The count of agreeing images was also corrected: when no good fit was found it counted images that only pointed the same way (16c, third attempt:
 17 of 17 where 2 fit). The sections in the table above keep their counts. **From here on the floors are run with the fix**, so PS_2 e is no longer unseen for it.
+
+**A third one, only time, is fixed.** E2_3 c took 76 minutes. COLMAP's mapper writes only the model it was told to go on from, but afterwards it started others from the images left,
+and with the lower limits that can take very long. It is now told not to (`--Mapper.multiple_models 0`): 429 s. E2_3 c and BE_1 c run again came out with the same images and the same errors.
 
 ## Limits
 - 9 sections of two corridor buildings and one home, limits chosen on the same ones. Held out so far: three split sections of one building (above).

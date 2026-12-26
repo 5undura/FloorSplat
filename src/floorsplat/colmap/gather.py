@@ -33,7 +33,8 @@ PER_S = 15.0             # frames per second around a break
 AROUND = 3               # kept frames on each side of a break between which frames are added too
 AHEAD = 20               # frames an added one is matched with, on each side
 ROUNDS = 3
-LOOSE = ["--Mapper.abs_pose_min_num_inliers", "15", "--Mapper.abs_pose_min_inlier_ratio", "0.15",
+# multiple_models 0: COLMAP writes only the model it went on from, but would go on to start others from the images left
+LOOSE = ["--Mapper.abs_pose_min_num_inliers", "15", "--Mapper.abs_pose_min_inlier_ratio", "0.15", "--Mapper.multiple_models", "0",
          "--Mapper.ba_global_function_tolerance", "1e-7", "--Mapper.ba_local_function_tolerance", "1e-7"]
 
 

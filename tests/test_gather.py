@@ -117,6 +117,7 @@ def test_frames_between_bring_the_rest_back(go):
     assert r["after"] == 40 and r["steps"][0]["frames"] > 0
     m = c.calls[-1]
     assert m[m.index("--Mapper.abs_pose_min_num_inliers") + 1] == "15"
+    assert m[m.index("--Mapper.multiple_models") + 1] == "0"            # else COLMAP goes on to models it does not write
 
 
 @pytest.mark.parametrize("after", [{"wrong": [{"before": NAMES[22]}], "loose": []}, {"wrong": [], "loose": [{"before": NAMES[22]}]},
