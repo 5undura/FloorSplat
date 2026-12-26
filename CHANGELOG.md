@@ -15,6 +15,11 @@ listed under "Upgrading" in that release.
   10 parts measured), which no check sees; `diagnose` names the part and its seconds.
 - Registration no longer says "the result covers part of the section" when fewer than 10 images are missing from the model used and COLMAP also left a small second one.
 
+### Added: with a floor plan, all sections together decide the size
+- One section often fits the plan nearly as well at a wrong size and another place. Without a tape measure the size of every section comes from the same assumed
+  camera height, so all are off by about the same factor. With 3 or more sections merge now looks for the one size that suits all of them, and places each
+  within 6% of it (`placement.common_size`). Not used if a size is known, or if one section alone would decide it.
+
 ### Fixed: with a floor plan, one group of unsure size made the other sections too small
 - Sections joined by images are placed on the plan as one group, and its size was then used for all sections that no image joins. This also happened when
   the plan could not settle the group's size. That size is now passed on only when the group's place is certain:
