@@ -79,7 +79,24 @@ The 60% was chosen after seeing all the joins above. Here it is tried on floors 
 - **The highest wrong share, 66%, is above the lost right ones**: a and c, 47 points, 40 m off. The limit lets it pass; it was refused because the matched images stand within 7 cm.
 - So right (74% and up before) and wrong (57% and down) overlap here: no share separates them on this floor.
 - d and e touch, but d is folded (32 of 221 images off) and does not join either way.
-- One floor, two pairs that touch and look the same way. BE_0, E2_3 and BE_1 are open.
+- One floor, two pairs that touch and look the same way.
+
+### BE_0 (5 sections, 20 searches)
+**The limit changed nothing here.** No join has less than 60%.
+
+| | Joined with 50% | Joined with 60% | Share of the matches at places with 30 or more points |
+|---|---|---|---|
+| Right places, sound sections | 2 searches (b and c, 0.1 m off) | 2 | 81, 83% |
+| Wrong places, sound sections | 0 | 0 | none |
+| With the folded section e | 2 searches (a and e, d and e) | 2 | 63, 85% |
+
+- **e is folded between images 236 and 237 of 500**: each part fits the reference to about 1 cm by itself, but not together. No single placement of it can be right, so the rule above
+  (median over the section) gives numbers without meaning: 0.8 m for a and e, 31.7 m for d and e.
+- Looked at part by part (added after measuring): **both joins are right for the part they touch.** d lies on images 0 to 236 (median 0.1 to 0.2 m), a on 237 to 499 (0.1 to 0.7 m). The other part is 26 to
+  41 m off. So a and d would stand wrong to each other, because of the fold and not because of a look-alike place.
+- d and e pass with 63%: again a join at a right place close to the limit.
+
+E2_3 and BE_1 are open.
 
 ## Limits
 - Two wrong joins between sound sections, both in one building. Rates for other buildings can differ.
