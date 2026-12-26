@@ -83,7 +83,10 @@ The limits were chosen on the sections above. Here they are tried on floors that
   more images off than before, wrong if not.
 - **Fixed whatever comes out**: every limit in `gather.py`. If something fails it is described, not tuned on these sections.
 
-### Result so far: PS_2, BE_0, E2_3 and BE_1 a to f
+### Result of the held-out test
+All four floors, 26 sections; 15 had 10 or more images outside the largest model. **7 got images back (627 images): 602 are right, 25 are off, all in BE_1 c.** 1 was left alone and 2 were refused
+rightly, 2 refused wrongly (41 right images lost), 3 gained nothing or too little. With the fix below, no image that was right before is off afterwards.
+
 | Section | Images before | After | Error before: median / max | Brought back: median / max | Off, before / after | Time added |
 |---|---|---|---|---|---|---|
 | PS_2 e, method as planned | 201 of 268 | **268** | 0.05 / 0.08 m | 0.07 / 0.09 m | 0 / **1** | 98 s |
@@ -98,6 +101,8 @@ The limits were chosen on the sections above. Here they are tried on floors that
 | E2_3 d | 598 of 670 | same | 0.15 / 0.31 m | refused, wrongly: 31 images, 0 off (0.23 m) | 0 / 0 | 256 s |
 | E2_3 f | 388 of 398 | same | 0.08 / 0.18 m | refused, wrongly: 10 images, 0 off (0.13 m) | 0 / 0 | 195 s |
 | E2_3 c | 129 of 219 | same | 0.02 / 0.04 m | only 8 images more, left | 0 / 0 | 4,578 s, now 429 s |
+| BE_1 g, with the fix, unseen | 175 of 386 | **252** | 0.09 / 0.28 m | 0.60 / 0.92 m | 0 / 0 | 187 s |
+| BE_1 h | 186 of 408 | same | 0.05 / 0.46 m | only 2 images more, left | 0 / 0 | 186 s |
 | BE_1 e | 401 of 423 | same | 0.05 / 0.11 m | nothing gained | 0 / 0 | 55 s |
 | PS_2 d | 221 of 371 | same | 0.07 / 3.04 m | not tried, rightly: 32 images are off already, and it was noticed | 32 / 32 | 5 s |
 
@@ -117,7 +122,7 @@ are merged. No limit was changed for it. The count of agreeing images was also c
 and with the lower limits that can take very long. It is now told not to (`--Mapper.multiple_models 0`): 429 s. E2_3 c and BE_1 c run again came out with the same images and the same errors.
 
 ## Limits
-- 9 sections of two corridor buildings and one home, limits chosen on the same ones. Held out so far: three split sections of one building (above).
+- 9 sections of two corridor buildings and one home, limits chosen on the same ones. The held-out test has three corridor buildings (two of them known, other floors) and no home.
 - A wrong part is only noticed at the places where it was joined, or if it is bent. A model that is wrong without being noticed stays wrong (16b, third attempt).
 - The place of the part can rest on the shared images alone. `diagnose` then says "nothing holds the section together at ..."; look at it in a viewer.
 - Phone clips at 0.9 megapixels, CPU, one COLMAP thread; the machine was running other work, so times are upper bounds. COLMAP results differ from run to run.
