@@ -4,8 +4,8 @@
 1 of 12 sections right, 1 wrong (18.8 m, without a warning) and left 10 beside the others with a warning. With a floor plan 2 of 14 were
 right.** Nothing was tuned on this data: it is a held-out test, no limit was changed because of it and the failures stay as they are.
 
-**Again on 2026-12-26 with the program changed since (no longer held-out): without a plan 2 right, 8 left out, 2 wrong, both with a warning. With a plan 1 of 14 right; 12 are turned the right way now
-(before: 3), but nearly all come out too small. No wrong place goes without a warning any more (before: 1 and 8). [Details](#again-with-the-program-of-2026-12-25-written-down-before-measuring)**
+**Again on 2026-12-26 with the program changed since (no longer held-out): without a plan 2 right, 8 left out, 2 wrong, both with a warning. With a plan 1 of 14 right, nearly all too small;
+after a fix made because of this result **6 of 14** (before: 2). No wrong place goes without a warning any more (before: 1 and 8). [Details](#again-with-the-program-of-2026-12-25-written-down-before-measuring)**
 
 ## What this is, and is not
 - One continuous walk per floor, cut into sections afterwards. **That is easier than filming every section separately**: same camera, same
@@ -182,7 +182,36 @@ One more right, one more wrong, and no wrong one goes unnoticed. The part of the
 | Now | 14 | 1 (warned) | 0 | 13 | **0** |
 
 **12 of 14 sections are now turned the right way (before: 3), but 13 of 14 are too small, 0.52 to 0.69 times the true size.** All 14 carry a warning, so the warning no longer
-tells right from wrong here. The next thing to look at is the size passed on from a joined group; not changed or tested in this test.
+tells right from wrong here. The size passed on from a joined group was looked at next, see below.
+
+### With the plan, after the fix (2026-12-26, written after seeing the result above)
+In both groups the program knew that the place on the plan was not certain (44% and 30% of the wall points, "fits nearly as well moved along") and passed the size on all the
+same. Now the size of a group is only passed on when its place is certain by the limits that were already there (`placement.UNCLEAR`, `placement.POOR_FIT`); no new number.
+Merge run again on the same saved pair results:
+
+| Section | Before the fix, horizontal | After, horizontal | Turned by | Size against the truth | Warned about the position |
+|---|---|---|---|---|---|
+| BE_2 a, b (the group) | 2.4 and 5.5 m | same | 2 degrees | x0.67, x0.69 | yes |
+| BE_2 c | 3.0 m | **right, 0.21 m** | 0.3 degrees | x1.02 | no |
+| BE_2 d | 11.1 m | **right, 0.21 m** | 1 degree | x1.01 | no |
+| BE_2 e | 10.5 m | 7.6 m | 1 degree | x0.70 | yes |
+| BE_2 f | 4.7 m | **right, 0.49 m** | 0.9 degrees | x0.99 | no |
+| E2_2 a | 9.3 m | **right, 0.65 m** | 2 degrees | x1.01 | yes |
+| E2_2 b, f (the group) | 7.4 and 5.9 m | same | 2 degrees | x0.62 | yes |
+| E2_2 c | 13.7 m | **right, 0.73 m** | 3 degrees | x1.06 | yes |
+| E2_2 d | right, 1.75 m | **right, 0.48 m** | 4 degrees | x0.90 | yes |
+| E2_2 e | 2.4 m | 2.7 m | 2 degrees | x1.00 | yes |
+| E2_2 g | 12.4 m | 17.4 m | 180 degrees | x0.95 | yes |
+| E2_2 h | 2.1 m | **39.4 m, worse** | 90 degrees | x0.84 | yes |
+
+| With the plan, both floors | To place | Right, no warning | Right, warned | Wrong, warned | Wrong, without one |
+|---|---|---|---|---|---|
+| Before the fix | 14 | 0 | 1 | 13 | 0 |
+| After | 14 | **3** | **3** | 8 | **0** |
+
+- **The fix was made on these two floors, so this is not a held-out result.** Two floors, one run each.
+- E2_2 h is worse: it registered only 124 of its 272 images and fits four ways on the plan.
+- Still open: the groups themselves are placed too small (four of the eight wrong ones), so images that join two sections rightly (b and f) still lead to a wrong place on the plan.
 
 ### Link
 Not measured again: the runs were stopped when this test was closed.

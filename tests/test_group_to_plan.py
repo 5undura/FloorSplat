@@ -89,6 +89,20 @@ def test_joined_sections_replace_the_captured_room_placements(world, monkeypatch
     assert again == [("r3", pytest.approx(1.4 / 1.2, abs=0.03))] and lay["r3"]["source"] == "room_hint"
 
 
+@pytest.mark.parametrize("unsure", [{"ambiguous": True, "other": ["moved along"]}, {"fit": 0.44}])
+def test_an_unsure_size_is_not_passed_on(world, monkeypatch, unsure):
+    """SlugTrails: two joined sections shrunk to 0.75 on the plan (44% of the wall points, "moved along" as good) made all others small."""
+    real = placement.group_to_plan
+    monkeypatch.setattr(placement, "group_to_plan", lambda *a, **k: (lambda M, r: (M, {**r, **unsure}))(*real(*a, **k)))
+    got = {"corr": {"matrix": np.eye(4), "source": "auto_frame"},
+           "r0": {"matrix": np.eye(4), "source": "auto_images", "ref": "corr"},
+           "r1": {"matrix": np.eye(4), "source": "auto_images", "ref": "corr"},
+           "r3": {"matrix": np.eye(4), "source": "auto_beside"}}
+    lay = hinted(world)
+    _, again, _ = run(world, monkeypatch, got, lay)
+    assert not again and np.allclose(lay["r3"]["matrix"], world[1]) and lay["r0"]["source"] == "auto_images"
+
+
 def test_a_section_without_a_room_is_placed_with_the_group(world, monkeypatch):
     """No captured room chosen for r3: its images join it, the rooms of the others put the group on the plan."""
     got = {n: {"matrix": np.eye(4), "source": "auto_images" if n != "corr" else "auto_frame"} for n in NAMES}

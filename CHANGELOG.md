@@ -15,6 +15,11 @@ listed under "Upgrading" in that release.
   10 parts measured), which no check sees; `diagnose` names the part and its seconds.
 - Registration no longer says "the result covers part of the section" when fewer than 10 images are missing from the model used and COLMAP also left a small second one.
 
+### Fixed: with a floor plan, one group of unsure size made the other sections too small
+- Sections joined by images are placed on the plan as one group, and its size was then used for all sections that no image joins. This also happened when
+  the plan could not settle the group's size. That size is now passed on only when the group's place is certain:
+  on the two floors where this was found 6 of 14 sections were right instead of 1, and all wrong ones carry a warning (experiments/slugtrails).
+
 ### Fixed: a joined section came out 6 to 10% wrong in size
 - Two sections filmed with one phone found focal lengths 3 to 6% apart, and link's bundle adjustment then changed the size of one of them. Link now
   gives sections that look like one camera a common focal length first: 5.9% became 1.9%, and 9.6% became 0.9%, on the two pairs measured

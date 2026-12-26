@@ -850,6 +850,7 @@ def images_first(names: list[str], secmap: dict, layout: dict, plan, pr, notes: 
     Sections joined to each other but not to the first group are placed on the plan as a group of their own.
     Changes layout in place: sections joined by images get source auto_images / auto_layout / auto_frame, the others
     keep their captured-room placement."""
+    from .. import placement
     from ..colmap import auto_place
     loose = [n for n in names if n not in layout or layout[n].get("source") == "room_hint"]
     srcs = {n: seam_register.section_source(n, secmap[n][1]) for n in names}
@@ -878,10 +879,12 @@ def images_first(names: list[str], secmap: dict, layout: dict, plan, pr, notes: 
     for group, attached, in_plan in todo:
         group, rec = _join_on_plan(group, attached, in_plan, got, srcs, layout, plan, notes, log)
         done |= set(group)
-        if rec:
+        if rec and not rec["ambiguous"] and rec["fit"] >= placement.POOR_FIT:
             fits.append((len(group), rec["scale"]))
+        elif rec:                               # an unsure size made 13 of 14 SlugTrails sections too small (experiments/slugtrails)
+            log(f"captured rooms: the size of {group} on the plan is not certain, so the other sections keep their own")
     # rooms that images did not join: placed by captured room again, now with the camera height the joined group (the
-    # largest one) has
+    # largest one whose place on the plan is certain) has
     if fits and mc.room_hint_cam_height is None:
         h = pr.cfg.register.route_free_camera_height * max(fits, key=lambda f: f[0])[1]
         for n in loose:
