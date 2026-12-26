@@ -113,7 +113,18 @@ What the changes made since give end to end. The first measurement (2026-12-24) 
 
 Ten of 14 sections now have 90% or more of their images (before: 7).
 
-**Placement and link: not measured yet.**
+### Placement without a plan
+| BE_2 | 2026-12-24 | 2026-12-26 | Why it differs |
+|---|---|---|---|
+| a | sets the frame | same | |
+| b | right, 0.69 m, 0.2 degrees | right, 0.39 m, 0.7 degrees, size x1.03 (its folded end still 19.0 m) | a is longer now; with one run each this can also be chance |
+| c | **wrong, 18.8 m, no warning** | left out, with a warning | the 60% limit: 54% of the matches agreed (51% to 52% before). Its 156 images more did not help |
+| d | left out | left out | tried at the same wrong place as in `../false_joins` (57%), refused by the limit |
+| e, f | left out | left out | f has all its images now, but touches no other section |
+
+BE_2: 1 right, 4 left out with a warning, **0 wrong** (before 1, 3, 1).
+
+**E2_2, the plan and link: not measured yet.**
 
 ## Limits
 - Two floors, one walk each, 14 sections. These are counts, not rates. As recorded: BE_2 only, registration only.
