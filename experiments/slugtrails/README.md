@@ -228,6 +228,48 @@ instead of each choosing its own on the plan. It was found on those two floors, 
 - Also reported: the voted size, the size voted when each section in turn is left out, and the size that would have been right (median over the sections of true size / guessed size).
 - No limit is changed because of the result. The outcome is reported whichever way it goes.
 
+### Result (2026-12-27): the common size did not place more sections right
+| With the plan | Sections | Right, old | Right, new | Wrong without a warning, old | new | Right without a warning, old | new |
+|---|---|---|---|---|---|---|---|
+| PS_2 | 6 | 3 | 3 | 0 | 0 | 0 | 0 |
+| BE_0 | 5 | 2 | 3 | 2 | 0 | 2 | 0 |
+| E2_3 | 7 | 3 | 3 | 0 | 0 | 0 | 0 |
+| BE_1 | 8 | 6 | 6 | 0 | 0 | 6 | 2 |
+| **All** | **26** | **14** | **15** | **2** | **0** | **8** | **2** |
+
+| Vote | Size voted | With one section left out | Right size (median) | Used |
+|---|---|---|---|---|
+| PS_2 | 1.0 | 1.0 six times | d, e, f: 1.11, 0.99, 1.00; **a, b, c: 3.23** | yes |
+| BE_0 | 1.174 | 1.0, 1.174 four times | 1.12 (e is folded, left out) | no, hangs on a |
+| E2_3 | 1.174 | 1.127, 1.127, 1.174, 1.174, 1.271, 1.271, 1.221 | 1.14 | yes |
+| BE_1 | 1.127 | 0.819, 1.127 seven times | 1.14 | no, hangs on c |
+
+Horizontal error, size against the truth (180 = turned round):
+
+| Section | Old | New | | Section | Old | New |
+|---|---|---|---|---|---|---|
+| PS_2 a | 9.0 m, x0.31 | same | | E2_3 d | 2.5 m, x0.96 | **right, 0.17 m, x1.01** |
+| PS_2 b | 7.6 m, x0.20 | 6.6 m, x0.29 | | E2_3 e | right, 1.2 m | right, 1.5 m |
+| PS_2 c | 12.6 m, x0.20 | 11.1 m, x0.29 | | E2_3 f | 5.3 m, x0.99 | 5.2 m, x1.00 |
+| PS_2 d | right, 0.23 m, x1.02 | right, 0.47 m, x0.89 | | E2_3 g | 8.0 m, 180 | 3.2 m, x1.03 |
+| PS_2 e | right, 0.08 m, x1.00 | right, 1.10 m, x0.87 | | BE_1 a | right, 0.82 m | right, 0.75 m |
+| PS_2 f | right, 0.18 m | same | | BE_1 b | right, 0.66 m | same |
+| BE_0 a | 5.5 m, x0.61, no warning | **right, 0.31 m, x1.02** | | BE_1 c | right, 0.81 m | right, 0.80 m |
+| BE_0 b | right, 0.23 m | same | | BE_1 d | right, 1.65 m | right, 1.49 m |
+| BE_0 c | right, 0.27 m | same | | BE_1 e | right, 1.76 m | right, 1.47 m |
+| BE_0 d | 2.6 m, x0.69 | same | | BE_1 f | right, 1.35 m | right, 0.96 m |
+| BE_0 e (folded) | wrong, no warning | wrong, warned | | BE_1 g | 13.2 m, 109 degrees | same |
+| E2_3 a | right, 1.6 m | right, 1.1 m | | BE_1 h | 5.9 m, 91 degrees | same |
+| E2_3 b (folded) | 21.8 m, 180 | 21.6 m, 180 | | | | |
+| E2_3 c | right, 1.8 m, x0.83 | **4.4 m, 180, x1.01** | | | | |
+
+- **Where the vote was used (PS_2, E2_3) 6 of 13 were right before and after**: E2_3 won d and lost c; on PS_2 d and e stayed right but got worse. The one section gained is on BE_0, where the vote was
+  not used: there the size cost for joined groups, new as well, put a from x0.61 to x1.02.
+- The votes of BE_0, E2_3 and BE_1 lie within 1 to 5% of the right size, so the idea is not wrong about the size. But most of what stays wrong has the right size already (turned round or slid along the corridor), or is folded.
+- **The assumption fails on PS_2**: the sections do not share one size error there. a, b and c have a size guess 3.2 times too small. **The level taken for the floor lies 4.5 m under the camera; the real one, a clear peak of points, 1.7 m.**
+  The floor is polished and mirrors the ceiling lamps; mirrored points lie that deep. Registration itself is fine (0.05 to 0.07 m). There was no warning about the size. No vote between 0.7 and 1.4 can repair that.
+- **The new warning for groups that fit the plan poorly fires on nearly everything**: it covers the 2 wrong ones of BE_0 that went without, but also 6 right ones that had none. 13 of 15 right sections are warned about now, so a warning says little.
+
 ## Limits
 - Two floors, one walk each, 14 sections. These are counts, not rates. As recorded: BE_2 only, registration only.
 - The as-recorded sections were registered with two mapper threads up to e, c again and f with one.
