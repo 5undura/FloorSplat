@@ -125,7 +125,19 @@ vote accepts is used from 50% again, with a warning below 70%; attaching images 
 | d | left out | left out | **wrong, 32.8 m, 91 degrees, warned: 56%** | worse. It joins the longer a in the first search now; the two do not touch |
 | e, f | left out | left out | left out | f has all its images now, but touches no other section |
 
-**E2_2 without a plan: not measured yet.**
+| E2_2 | 2026-12-24 | Now | Why it differs |
+|---|---|---|---|
+| a | sets the frame | same | |
+| b | left out | left out, but as one piece with f | sections that touch each other but not the first one are tried now |
+| f | left out | **right, 0.16 m, 0.7 degrees, size x1.00** (against b), no share warning | the same |
+| c, d, e, g, h | left out | left out | d and h have more images now, but touch no other section |
+
+| No plan, both floors | To place | Right | Left out, with a warning | Wrong, with a warning | Wrong, without one |
+|---|---|---|---|---|---|
+| 2026-12-24 | 12 | 1 | 10 | 0 | 1 |
+| Now | 12 | **2** (one of them warned) | 8 | 2 | **0** |
+
+One more right, one more wrong, and no wrong one goes unnoticed. The part of the videos brought back led to no right join here; it made one wrong one possible (d).
 
 ### Placement with the plan
 | BE_2 | 2026-12-24, horizontal | Now, horizontal | Turned by | Size against the truth |
