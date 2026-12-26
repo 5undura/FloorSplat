@@ -125,7 +125,27 @@ vote accepts is used from 50% again, with a warning below 70%; attaching images 
 | d | left out | left out | **wrong, 32.8 m, 91 degrees, warned: 56%** | worse. It joins the longer a in the first search now; the two do not touch |
 | e, f | left out | left out | left out | f has all its images now, but touches no other section |
 
-**E2_2, the plan and link: not measured yet.**
+**E2_2 without a plan: not measured yet.**
+
+### Placement with the plan
+| BE_2 | 2026-12-24, horizontal | Now, horizontal | Turned by | Size against the truth |
+|---|---|---|---|---|
+| a | 16.3 m, 90 degrees | 2.4 m, warned | 2 degrees | x0.67 |
+| b | 7.2 m, 180 degrees, warned | 5.5 m, warned | 2 degrees | x0.69 |
+| c | 9.2 m, 90 degrees | 3.0 m, warned | 0.4 degrees | x0.57 |
+| d | 11.9 m, 90 degrees | 11.1 m, warned | 89 degrees | x0.52 |
+| e | 8.2 m, 90 degrees | 10.5 m, warned | 1 degree | x0.68 |
+| f | 23.7 m, 90 degrees | 4.7 m, warned | 0.8 degrees | x0.68 |
+
+- **Still 0 of 6 right, but all 6 now carry a warning about the position (before: 1), and 5 of 6 are turned the right way (before: 0).** What fails now is mostly the size.
+- The turns came right with the plan search (every place, turn and size) and the longer sections; this run does not separate the two.
+- **The size of the joined group is passed on to the others.** a and b together were shrunk to 0.75 by the plan search, on 44% of the wall points and with "fits nearly as well moved along". Merge then takes 0.75
+  as the camera height of all sections (1.05 instead of 1.4 m, `merge.py`, `room_hint_cam_height`) and places the rest again. In the first round, before that, c, d and f had
+  1.03, 1.01 and 1.00 times the true size, and d stood at another turn. Not changed here.
+- The wrong image joins of c and d were thrown out by the check that a section stays in its captured rooms. The right one (b) stayed.
+- Adding the plan to a project whose merge is finished does not make merge run again (`stages to run (0)`): `--rerun merge` is needed. Here merge was started afresh on the saved pair results.
+
+**E2_2 with the plan, and link: not measured yet.**
 
 ## Limits
 - Two floors, one walk each, 14 sections. These are counts, not rates. As recorded: BE_2 only, registration only.
