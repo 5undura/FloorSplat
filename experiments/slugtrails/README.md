@@ -216,6 +216,17 @@ Merge run again on the same saved pair results:
 ### Link
 Not measured again: the runs were stopped when this test was closed.
 
+## Held-out: one size for all sections (written down before any placement)
+On BE_2 and E2_2 the sections of a floor all needed nearly the same change of size (one person, one camera height). The idea under test: all sections vote for one common size
+instead of each choosing its own on the plan. It was found on those two floors, so it is tested on others.
+
+- **Floors**, in this order: PS_2 (another building), BE_0, E2_3, BE_1 (other floors of the two known buildings). 26 sections, clips as in `clips.py`, walk arm. If time runs out, the later ones are left out.
+- These floors were used before, without a plan: for the 60% limit (`../false_joins`) and for bringing images back (`../partial_room`). Never with a plan.
+- **Plans**: corridor boxes read off the CAD walls and the boxes each section walked through (`plan.py`), decided from the CAD and the walked path alone and committed before any placement with a plan.
+- **Compared**: the program at `96f1aa4` (old) and the program with the common size (its commit is named with the result), on the same registrations and the same saved pair results.
+- **Right** = median within 2 m horizontally and 10 degrees. Reported: right, wrong, wrong without a warning about the position, and the size against the truth of every section.
+- No limit is changed because of the result. The outcome is reported whichever way it goes.
+
 ## Limits
 - Two floors, one walk each, 14 sections. These are counts, not rates. As recorded: BE_2 only, registration only.
 - The as-recorded sections were registered with two mapper threads up to e, c again and f with one.
