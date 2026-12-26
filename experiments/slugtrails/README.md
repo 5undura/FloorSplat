@@ -223,8 +223,9 @@ instead of each choosing its own on the plan. It was found on those two floors, 
 - **Floors**, in this order: PS_2 (another building), BE_0, E2_3, BE_1 (other floors of the two known buildings). 26 sections, clips as in `clips.py`, walk arm. If time runs out, the later ones are left out.
 - These floors were used before, without a plan: for the 60% limit (`../false_joins`) and for bringing images back (`../partial_room`). Never with a plan.
 - **Plans**: corridor boxes read off the CAD walls and the boxes each section walked through (`plan.py`), decided from the CAD and the walked path alone and committed before any placement with a plan.
-- **Compared**: the program at `96f1aa4` (old) and the program with the common size (its commit is named with the result), on the same registrations and the same saved pair results.
+- **Compared**: the program at `96f1aa4` (old) and the program with the common size (`6d36724`, named before any floor was placed), on the same registrations and the same saved pair results.
 - **Right** = median within 2 m horizontally and 10 degrees. Reported: right, wrong, wrong without a warning about the position, and the size against the truth of every section.
+- Also reported: the voted size, the size voted when each section in turn is left out, and the size that would have been right (median over the sections of true size / guessed size).
 - No limit is changed because of the result. The outcome is reported whichever way it goes.
 
 ## Limits
