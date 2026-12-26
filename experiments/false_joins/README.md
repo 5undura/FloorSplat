@@ -96,7 +96,30 @@ The 60% was chosen after seeing all the joins above. Here it is tried on floors 
   41 m off. So a and d would stand wrong to each other, because of the fold and not because of a look-alike place.
 - d and e pass with 63%: again a join at a right place close to the limit.
 
-E2_3 and BE_1 are open.
+### E2_3 (7 sections, 42 searches) and BE_1 (8 sections, 56 searches)
+| | Joined with 50% | Joined with 60% | Share of the matches at places with 30 or more points |
+|---|---|---|---|
+| E2_3, right places | 0 | 0 | none |
+| E2_3, wrong places | **2 searches (c and g, 103 m off)** | **2** | 10, 13, 66, 66% |
+| BE_1, right places | 6 searches (4 pairs) | **5 (3 pairs)** | 29, 34, 52, 58, 77, 83, 85, 97, 98% |
+| BE_1, wrong places | 0 | 0 | 12, 92% |
+
+- **c and g of E2_3 are the two stairwells at the opposite ends of the building**, and look the same down to the railing. 433 points, 66%, no second place. No limit below that helps.
+- **Lost in BE_1**: e and f, 0.1 m off, 57.6% at 60 images. At 150 images it is refused with either limit (52%, but a second place has half as many points).
+- d and f of BE_1 are 39 m off with 92% (82 points); refused because the matched images stand too close together.
+- E2_3 b is folded and joins nothing.
+
+### All four floors
+148 searches, 26 sections, 3 of them folded. Sound sections only:
+
+| Pairs of sections | Joined with 50% | Joined with 60% |
+|---|---|---|
+| Right | 7 | **5** |
+| Wrong | 1 | 1 |
+
+**The limit stopped no wrong join and lost 2 of 7 right ones** (PS_2 b and c, BE_1 e and f). Between 50 and 60% there are now, over all data, 2 right pairs (these) and 2 wrong ones
+(BE_2, where the limit was chosen): the share does not decide in that range. The highest wrong share of a join is 66%, the lowest right one 54%.
+So the limit does not hold up. Few pairs touch at all (7 right, 1 wrong), all from one data set.
 
 ## Limits
 - Two wrong joins between sound sections, both in one building. Rates for other buildings can differ.
