@@ -901,7 +901,7 @@ def _voted_size(names: list[str], got: dict, srcs: dict, layout: dict, plan, pr,
     its own: images may have joined one at a wrong place. None if a size is known (tape, room_hint_cam_height) or the vote is not clear."""
     from .. import placement
     from ..colmap import auto_place
-    if pr.cfg.merge.room_hint_cam_height is not None or pr.cfg.scale.known_length:
+    if not pr.cfg.merge.room_hint_common_size or pr.cfg.merge.room_hint_cam_height is not None or pr.cfg.scale.known_length:
         return None
     units = []
     for n in names:
@@ -981,9 +981,10 @@ def _join_on_plan(group: list[str], joined: list[str], in_plan: bool, got: dict,
     if rec:
         log(f"joined sections {group} placed on the plan together: yaw {rec['yaw_deg']} deg, scale x{rec['scale']}, "
             f"{rec['fit']:.0%} of wall points on plan walls")
-        if rec["ambiguous"]:
-            notes.append(f"{', '.join(group)}: placed on the plan as one group, but it fits nearly as well {' or '.join(rec['other'])}. "
-                         "Check the position in the GUI")
+        why = ([f"it fits nearly as well {' or '.join(rec['other'])}"] if rec["ambiguous"] else []) + \
+            ([f"only {rec['fit']:.0%} of its wall points are on walls of the plan"] if rec["fit"] < placement.POOR_FIT else [])
+        if why:
+            notes.append(f"{', '.join(group)}: placed on the plan as one group, but {' and '.join(why)}. Check the position in the GUI")
     else:
         log(f"attached from images to sections in plan coordinates: {group}")
     return group, rec

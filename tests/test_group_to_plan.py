@@ -101,8 +101,9 @@ def test_an_unsure_size_is_not_passed_on(world, monkeypatch, unsure):
            "r1": {"matrix": np.eye(4), "source": "auto_images", "ref": "corr"},
            "r3": {"matrix": np.eye(4), "source": "auto_beside"}}
     lay = hinted(world)
-    _, again, _ = run(world, monkeypatch, got, lay)
+    _, again, notes = run(world, monkeypatch, got, lay)
     assert not again and np.allclose(lay["r3"]["matrix"], world[1]) and lay["r0"]["source"] == "auto_images"
+    assert ("moved along" if "other" in unsure else "only 44%") in notes[0]
 
 
 def test_the_size_all_agree_on_is_used_for_the_group_and_the_others(world, monkeypatch):
@@ -122,6 +123,7 @@ def test_the_size_all_agree_on_is_used_for_the_group_and_the_others(world, monke
     assert [n for n, _ in run(world, monkeypatch, alone, lay, size=0.8)[1]] == NAMES
     # a size that is known is not voted on
     assert not run(world, monkeypatch, alone, hinted(world), size=0.8, room_hint_cam_height=1.3)[1]
+    assert not run(world, monkeypatch, alone, hinted(world), size=0.8, room_hint_common_size=False)[1]
 
 
 def test_common_size_of_sections_with_the_same_wrong_guess(monkeypatch):

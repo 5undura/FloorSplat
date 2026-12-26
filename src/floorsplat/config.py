@@ -723,6 +723,9 @@ class MergeCfg:
     # 12-23: join the sections by their images first (as without a floor plan), then place the joined group on the plan
     # with all its captured rooms at once. A room alone fits its rectangle in up to 4 directions and its size is a guess
     room_hint_images_first: bool = True
+    # with 3 or more sections: look for the one size that suits all of them and place each within 6% of it. One section often fits
+    # the plan as well at a wrong size. Turn it off if several people filmed, or at different heights (experiments/slugtrails)
+    room_hint_common_size: bool = True
     # camera height used for the room_hint scale, in plan units. None = measured from the plan-coordinate sections
     # (same person, same gimbal height: rooms get the corridor's scale), else register.route_free_camera_height.
     # 12-08: corridor camera at 1.00 plan units vs assumed 1.4 m made every room ~1.4x too big next to the corridor
