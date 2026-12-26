@@ -73,6 +73,24 @@ def test_walls_going_on_below_are_not_taken_for_a_mirrored_floor():
         assert sc.mirror_floor(C, X) is None and not m.get("unsure") and m["cam_height"] == pytest.approx(1.4, abs=0.1)
 
 
+@pytest.mark.parametrize("unit", [0.3, 1.0])
+def test_lamps_in_a_polished_floor_are_not_the_floor(unit):
+    """Two thirds of the path show the floor, all of it the lamps of the ceiling in it (2.7 m below): SlugTrails PS_2 came out 3.2 times
+    too small without a warning, because the lamps were the clearer level."""
+    rng = np.random.default_rng(7)
+    t = np.linspace(0, 20, 200)
+    C = np.c_[t, rng.normal(0, .02, 200), rng.normal(1.4, .02, 200)]
+    lamps = np.c_[rng.uniform(0, 20, 400), rng.uniform(-.3, .3, 400), rng.normal(2.7, .01, 400)]
+    walls = np.c_[rng.uniform(0, 20, 4000), np.where(rng.random(4000) < .5, -1.5, 1.5), rng.uniform(.3, 2.7, 4000)]
+    floor = np.c_[rng.uniform(0, 13, 250), rng.uniform(-1, 1, 250), rng.normal(0, .01, 250)]
+    X = np.concatenate([lamps, lamps[:300] * [1, 1, -1], walls, floor]) * unit
+    C, tl = C * unit, np.full(len(X), 5)
+    assert sc.path_floor(C, X)["cam_height"] / unit == pytest.approx(4.1, abs=.1)      # what is seen under the path
+    m = sc.measure_floor_any_unit(C, X, tl, 1.4)
+    assert m["ok"] and m["cam_height"] / unit == pytest.approx(1.4, abs=0.1)
+    assert sc.mirrored_ceiling(C, X[:-250]) is None                                    # no floor seen: nothing says it is a reflection
+
+
 def test_section_frame_flags_that_guess():
     from floorsplat.colmap import auto_place, model as cm
     C, X, tl = room(np.random.default_rng(5), floor=0)

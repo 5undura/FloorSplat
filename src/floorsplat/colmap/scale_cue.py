@@ -42,6 +42,7 @@ PATH_CONE = 0.5          # path_floor: points within this x their depth of the w
 PATH_PARTS = 30          # path_floor: the path is cut into this many parts, each has one vote
 PATH_TOL = 0.08          # path_floor: a level is +-8% of the camera height thick, clearly deeper is 15%
 PATH_AGREE = 1.25        # floor found from all points and level under the path within this factor: they confirm each other
+MIRROR_LEVEL = 0.25      # mirrored_ceiling: share of the path that must show the floor and the ceiling (real floors up to 0.07, mirrored ones from 0.36)
 MIRROR_SHARE = 0.65      # mirror_floor: share of the deeper points with a twin above (real floors up to 0.64, mirrored 5% of the points: from 0.92 in a flat)
 # outside this, treated as a bad measurement and unused (real evacuation-map estimates were off by up to 0.5x)
 K_MIN, K_MAX = 0.25, 4.0
@@ -342,6 +343,27 @@ def mirror_floor(C: np.ndarray, X: np.ndarray) -> float | None:
     return h
 
 
+def mirrored_ceiling(C: np.ndarray, X: np.ndarray) -> float | None:
+    """The lamps of the ceiling in a polished floor can be the clearest level under the path, with too few points for
+    mirror_floor. It then lies as far under the floor as the ceiling is above it: depth = 2 x floor + ceiling above the
+    camera. -> depth of a floor (under the median camera) that explains path_floor's level that way, or None."""
+    p = path_floor(C, X)
+    if p is None:
+        return None
+    up = np.array([1, 1, -1])
+    (D, g), (U, gu), H = _under_path(C, X), _under_path(C * up, X * up), p["cam_height"]
+    total, total_u = np.bincount(g, minlength=PATH_PARTS), np.bincount(gu, minlength=PATH_PARTS)
+    parts, parts_u = int((total >= 2).sum()), int((total_u >= 2).sum())
+    if not parts or not parts_u:
+        return None
+    best = (0.0, 0, 0.0)
+    for h in np.geomspace(0.15 * H, 0.45 * H, 60):
+        on = np.abs(D / h - 1) < PATH_TOL
+        v, u = _votes(g[on], total), _votes(gu[np.abs(U - (H - 2 * h)) < PATH_TOL * H], total_u)
+        best = max(best, (min(v / parts, u / parts_u), int(on.sum()), float(h)))
+    return best[2] if best[0] >= MIRROR_LEVEL else None
+
+
 def measure_floor_any_unit(C: np.ndarray, X: np.ndarray, track_len: np.ndarray | None = None,
                            h_guess: float = 1.4) -> dict:
     """Floor of a model in arbitrary units: _peak_floor_any_unit, unless it finds no floor or a good part of the points
@@ -365,6 +387,7 @@ def _confirmed(measure, C, X, track_len, h_guess: float) -> dict:
     tl = np.asarray(track_len) if track_len is not None and len(track_len) == len(X) else np.full(len(X), MIN_TRACK)
     cz = float(np.median(C[:, 2]))
     mir = mirror_floor(C, X[tl >= MIN_TRACK])
+    mir = mirrored_ceiling(C, X[tl >= MIN_TRACK]) if mir is None else mir
     if mir is not None:
         k = cz - X[:, 2] < 1.1 * mir
         p = path_floor(C, X[k & (tl >= MIN_TRACK)])
