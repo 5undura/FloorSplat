@@ -52,11 +52,9 @@ def test_group_needs_a_captured_room(world):
     assert M is None and "captured room" in rec["reason"]
 
 
-def run(world, monkeypatch, got, layout, size=None, **over):
-    """size: what the vote of all sections (placement.common_size) says; None = not clear."""
+def run(world, monkeypatch, got, layout, **over):
     models, truth, plan = world
     pr = types.SimpleNamespace(cfg=config.parse({"sections": [{"name": n} for n in NAMES], "merge": over}), merged=Path("m"))
-    monkeypatch.setattr(placement, "common_size", lambda units, plan: (size, {"units": len(units), "size": size, "reason": "-"}))
     monkeypatch.setattr(seam_register, "section_source", lambda n, p: seam_register.Source(n, Path(n), Path(n)))
     monkeypatch.setattr(cm, "read_model", lambda d: models[Path(d).name])
     monkeypatch.setattr(merge, "_walls_frame", lambda *a: None)
@@ -104,41 +102,6 @@ def test_an_unsure_size_is_not_passed_on(world, monkeypatch, unsure):
     _, again, notes = run(world, monkeypatch, got, lay)
     assert not again and np.allclose(lay["r3"]["matrix"], world[1]) and lay["r0"]["source"] == "auto_images"
     assert ("moved along" if "other" in unsure else "only 44%") in notes[0]
-
-
-def test_the_size_all_agree_on_is_used_for_the_group_and_the_others(world, monkeypatch):
-    """SlugTrails: two joined sections were shrunk to 0.69 and 0.75 on the plan, while all sections together said 1.08 and 1.13."""
-    got = {"corr": {"matrix": np.eye(4), "source": "auto_frame"},
-           "r0": {"matrix": np.eye(4), "source": "auto_images", "ref": "corr"},
-           "r1": {"matrix": np.eye(4), "source": "auto_images", "ref": "corr"},
-           "r3": {"matrix": np.eye(4), "source": "auto_beside"}}
-    real, sizes = placement.group_to_plan, []
-    monkeypatch.setattr(placement, "group_to_plan", lambda *a, **k: sizes.append(k.get("sizes")) or real(*a, **k))
-    lay = hinted(world)
-    _, again, _ = run(world, monkeypatch, got, lay, size=0.8)
-    assert sizes[0] == pytest.approx([0.8 * k for k in placement.NEAR_SIZE]) and again == [("r3", pytest.approx(1.4 * 0.8, abs=0.01))]
-    assert all(off(lay[n]["matrix"], world[1], world[0][n]) < 0.25 for n in ("corr", "r0", "r1"))
-    # nothing joined: the sections on their own take the common size too
-    lay, alone = hinted(world), {n: {"matrix": np.eye(4), "source": "auto_beside"} for n in NAMES}
-    assert [n for n, _ in run(world, monkeypatch, alone, lay, size=0.8)[1]] == NAMES
-    # a size that is known is not voted on
-    assert not run(world, monkeypatch, alone, hinted(world), size=0.8, room_hint_cam_height=1.3)[1]
-    assert not run(world, monkeypatch, alone, hinted(world), size=0.8, room_hint_common_size=False)[1]
-
-
-def test_common_size_of_sections_with_the_same_wrong_guess(monkeypatch):
-    """Each alone fits as well at a size of its own; together one is left. With two, or when one alone decides, there is no answer."""
-    at = {1.0: 0.2, 1.127: 0.7}
-    def search(parts, plan, sizes, size_cost):
-        own = {0: 0.726, 1: 0.923, 2: 1.377}.get(int(parts[0][0][0, 0]))
-        return [{"score": 0.7 if sizes[0] == own else at.get(sizes[0], 0.1) - (parts[0][0][0, 1])}]
-    monkeypatch.setattr(placement, "plan_search", search)
-    unit = lambda k, off=0.0: [(np.array([[k, off]]), np.zeros((40, 2)), ["c"])]
-    s, rec = placement.common_size([unit(0), unit(1), unit(2)], None)
-    assert s == 1.127 and rec["applied"]
-    assert placement.common_size([unit(0), unit(1)], None)[0] is None
-    s, rec = placement.common_size([unit(0, 0.65), unit(1, 0.65), unit(3)], None)
-    assert s is None and "one section" in rec["reason"]
 
 
 def test_a_section_without_a_room_is_placed_with_the_group(world, monkeypatch):

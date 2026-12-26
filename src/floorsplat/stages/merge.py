@@ -872,13 +872,12 @@ def images_first(names: list[str], secmap: dict, layout: dict, plan, pr, notes: 
     root = [n for n, r in got.items() if r["source"] == "auto_frame"]
     todo = [(joined if refs else root + joined, joined, bool(refs))] if joined else []
     todo += [(g, g[1:], False) for g in pieces]
-    size = _voted_size(loose, got, srcs, layout, plan, pr, log) if not refs else None
-    if not todo and size is None:
+    if not todo:
         log("captured rooms: no section attached to another from images, keeping the captured-room placements")
         return
     fits, done = [], set()
     for group, attached, in_plan in todo:
-        group, rec = _join_on_plan(group, attached, in_plan, got, srcs, layout, plan, notes, log, size)
+        group, rec = _join_on_plan(group, attached, in_plan, got, srcs, layout, plan, notes, log)
         done |= set(group)
         if rec and not rec["ambiguous"] and rec["fit"] >= placement.POOR_FIT:
             fits.append((len(group), rec["scale"]))
@@ -886,42 +885,19 @@ def images_first(names: list[str], secmap: dict, layout: dict, plan, pr, notes: 
             log(f"captured rooms: the size of {group} on the plan is not certain, so the other sections keep their own")
     # rooms that images did not join: placed by captured room again, now with the camera height the joined group (the
     # largest one whose place on the plan is certain) has
-    # (or all sections agree on)
-    if (fits or size) and mc.room_hint_cam_height is None:
-        h = pr.cfg.register.route_free_camera_height * (size or max(fits, key=lambda f: f[0])[1])
+    if fits and mc.room_hint_cam_height is None:
+        h = pr.cfg.register.route_free_camera_height * max(fits, key=lambda f: f[0])[1]
         for n in loose:
             if n not in done and n in layout:
-                M, hrec = room_hint_section(pr, *secmap[n], plan, log, h_cam=h, size_free=placement.NEAR_SIZE if size else True)
+                M, hrec = room_hint_section(pr, *secmap[n], plan, log, h_cam=h, size_free=True)
                 if M is not None:
                     layout[n] = {**layout[n], "matrix": M, "room_hint": hrec}
 
 
-def _voted_size(names: list[str], got: dict, srcs: dict, layout: dict, plan, pr, log) -> float | None:
-    """placement.common_size over the sections with a captured room, all in metres by the assumed camera height. Each votes on
-    its own: images may have joined one at a wrong place. None if a size is known (tape, room_hint_cam_height) or the vote is not clear."""
-    from .. import placement
-    from ..colmap import auto_place
-    if not pr.cfg.merge.room_hint_common_size or pr.cfg.merge.room_hint_cam_height is not None or pr.cfg.scale.known_length:
-        return None
-    units = []
-    for n in names:
-        ids = ((layout.get(n) or {}).get("room_hint") or {}).get("rooms")
-        if n in got and ids:
-            C, X = (P @ got[n]["matrix"][:3, :3].T + got[n]["matrix"][:3, 3] for P in (auto_place._placed_cams(srcs[n]), _model_points(srcs[n])))
-            units.append([(C[:, :2], X[(X[:, 2] > 0.4) & (X[:, 2] < 1.9)][:, :2], list(ids))])
-    s, rec = placement.common_size(units, plan)
-    if s:
-        log(f"captured rooms: {rec['units']} sections agree on one size, x{s} of the assumed camera height")
-    elif "size" in rec:
-        log(f"captured rooms: no common size of the sections ({rec['reason']})")
-    return s
-
-
 def _join_on_plan(group: list[str], joined: list[str], in_plan: bool, got: dict, srcs: dict, layout: dict, plan,
-                  notes: list, log, size: float | None = None) -> tuple[list[str], dict | None]:
+                  notes: list, log) -> tuple[list[str], dict | None]:
     """One group of sections joined by images -> layout. in_plan: they are attached to sections in plan coordinates, so
     only checked against their captured rooms; otherwise the plan places the group (placement.group_to_plan).
-    size: common size of all sections (_voted_size); the group's may differ a little from it.
     joined: those attached to another one (all but the first). -> (sections placed, group_to_plan's record)."""
     from .. import placement
     from ..colmap import auto_place
@@ -930,11 +906,9 @@ def _join_on_plan(group: list[str], joined: list[str], in_plan: bool, got: dict,
     cams = {n: auto_place._placed_cams(srcs[n]) for n in group}
     pts = {n: _model_points(srcs[n]) for n in group} if not in_plan else {}
 
-    near = {"sizes": tuple(size * k for k in placement.NEAR_SIZE), "size_cost": 0.0} if size else {}
-
     def fitted(ns):
         return placement.group_to_plan([(n, *(P @ got[n]["matrix"][:3, :3].T + got[n]["matrix"][:3, 3] for P in (cams[n], pts[n])),
-                                         ids.get(n, [])) for n in ns], plan, **near)
+                                         ids.get(n, [])) for n in ns], plan)
 
     def outside(G1, ns):
         return {n: why for n in ns if n in hints and (why := _seam_leaves_room(

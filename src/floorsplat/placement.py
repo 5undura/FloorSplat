@@ -292,10 +292,8 @@ def room_segments(plan, ids) -> np.ndarray:
 # ---------------------------------------------------------------- search over the plan
 UNCLEAR = 0.05          # another placement within this score of the best one: not certain (experiments/plan_turn)
 SIZES = (0.75, 0.8, 0.85, 0.9, 0.95, 1.0, 1.05, 1.1, 1.15, 1.2, 1.25, 1.3, 1.35)     # when the size is a guess
-SIZE_COST = 0.2         # score lost per e-fold away from the guessed size of a section alone
+SIZE_COST = 0.2         # score lost per e-fold away from the guessed size
 POOR_FIT = 0.5          # fewer wall points on plan walls than this: not certain (added after SlugTrails E2_2 f; right ones in experiments/plan_turn had 0.54 or more)
-VOTE_SIZES = tuple(round(float(v), 3) for v in np.exp(np.arange(-9, 9) * 0.04))      # 0.70 to 1.38: sizes the sections of a floor vote on
-NEAR_SIZE = (0.94, 0.97, 1.0, 1.03, 1.06)        # and what each may still differ from the common one
 STEP = 0.3              # m between the positions tried first
 
 
@@ -466,12 +464,12 @@ def _rooms_with(C: np.ndarray, rooms) -> str:
 
 def room_hint(C: np.ndarray, R_wc: np.ndarray, X: np.ndarray, plan, ids: list[str], *, h_cam: float = 1.4,
               track_len: np.ndarray | None = None, level: bool = True, scale: float | None = None,
-              size_free: bool | tuple = False, band=(0.4, 1.9), tol: float = 0.15, door_bonus: float = 0.15,
+              size_free: bool = False, band=(0.4, 1.9), tol: float = 0.15, door_bonus: float = 0.15,
               corridor_bonus: float = 0.3, corridor_ids: list[str] | None = None) -> tuple[np.ndarray | None, dict]:
     """Model-coordinate camera centers C (N,3, capture order), R_wc (N,3,3), points X (M,3)
     -> plan-coordinate 4x4 (similarity) and record.
     If scale is given, it is not measured from camera height (e.g. LingBot scale already known).
-    size_free: the size is a guess (assumed camera height), so the plan may change it (SIZES, or the ones given).
+    size_free: the size is a guess (assumed camera height), so the plan may change it (SIZES).
     If the room's doors are not in the floor plan (12-07 final_v2: all 4 rooms tied with their 180° candidates),
     candidates whose first/last 5% of cameras fall in a corridor (corridor_ids, else rooms whose name contains '복도'
     (Korean for "corridor") or whose id starts with 'corr') get corridor_bonus x (fraction of ends inside)
@@ -539,7 +537,7 @@ def room_hint(C: np.ndarray, R_wc: np.ndarray, X: np.ndarray, plan, ids: list[st
     def bonus(cams):
         d, _, c = bonuses(cams[0])
         return d + c
-    found = plan_search([(Cm[:, :2], wall, list(ids))], plan, (size_free if isinstance(size_free, tuple) else SIZES) if size_free else (1.0,), tol=tol, bonus=bonus, size_cost=SIZE_COST)
+    found = plan_search([(Cm[:, :2], wall, list(ids))], plan, SIZES if size_free else (1.0,), tol=tol, bonus=bonus, size_cost=SIZE_COST)
     at = [Cm[:, :2] @ f["A"].T + f["t"] for f in found]
     where = [_rooms_with(Cp, rooms) for Cp in at]
     cands = []
@@ -566,7 +564,7 @@ def room_hint(C: np.ndarray, R_wc: np.ndarray, X: np.ndarray, plan, ids: list[st
 
 
 def room_hint_model(model, plan, ids, h_cam: float = 1.4, level: bool = True, scale: float | None = None,
-                    size_free: bool | tuple = False):
+                    size_free: bool = False):
     """room_hint from a cmodel.Model."""
     ims = sorted(model.images.values(), key=lambda im: im.name)
     C = np.array([im.center for im in ims]).reshape(-1, 3)
@@ -581,27 +579,8 @@ def room_hint_model(model, plan, ids, h_cam: float = 1.4, level: bool = True, sc
 GROUP_SCALES = (0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1.0, 1.05, 1.1, 1.15, 1.2, 1.3, 1.4, 1.5)
 
 
-def common_size(units: list[list[tuple[np.ndarray, np.ndarray, list[str]]]], plan) -> tuple[float | None, dict]:
-    """One size for all sections of a floor whose size is the same guess (one person, one camera height), voted by all of
-    them. One section often fits the plan nearly as well at the wrong size and another place; which size suits all of them
-    is far clearer (SlugTrails: both floors within 2%, experiments/slugtrails).
-    units: one per section, as parts of plan_search in a level frame (metres).
-    -> (factor on the guessed size or None, record). Needs 3 units; None too if the vote hangs on a single unit."""
-    units = [u for u in units if any(len(C) and len(ids) for C, _, ids in u) and sum(len(X) for _, X, _ in u) >= 30]
-    if len(units) < 3:
-        return None, {"applied": False, "reason": f"{len(units)} sections (3 needed)"}
-    V = np.array([[plan_search(u, plan, (s,), size_cost=SIZE_COST)[0]["score"] for s in VOTE_SIZES] for u in units])
-    def best(v):
-        return VOTE_SIZES[int(v.sum(0).argmax())]
-    s, less = best(V), [best(np.delete(V, i, 0)) for i in range(len(V))]
-    rec = {"units": len(units), "size": s, "without_one": less, "score": [round(float(v), 3) for v in V.mean(0)]}
-    if max(abs(math.log(x / s)) for x in less) > 0.09:
-        return None, {**rec, "applied": False, "reason": "one section alone decides it"}
-    return s, {**rec, "applied": True}
-
-
 def group_to_plan(parts: list[tuple[str, np.ndarray, np.ndarray, list[str]]], plan, *, sizes=GROUP_SCALES,
-                  tol: float = 0.15, size_cost: float = SIZE_COST) -> tuple[np.ndarray | None, dict]:
+                  tol: float = 0.15) -> tuple[np.ndarray | None, dict]:
     """One similarity for sections whose relative placement is known from images. A room alone fits its polygon at 180
     degrees almost as well and says little about its size; several captured rooms at once leave one answer (12-23).
     parts: [(section, cameras (N, 3), points (M, 3), captured room ids)] in the common level frame (metres, floor z = 0).
@@ -617,7 +596,7 @@ def group_to_plan(parts: list[tuple[str, np.ndarray, np.ndarray, list[str]]], pl
         W.append((np.asarray(C, float).reshape(-1, 3)[:, :2], X[(X[:, 2] > 0.4) & (X[:, 2] < 1.9)][:, :2], ids.get(n, [])))
     if sum(len(X) for _, X, _ in W) < 30:
         return None, {"applied": False, "reason": f"{sum(len(X) for _, X, _ in W)} wall-band points"}
-    found = plan_search(W, plan, sizes, tol=tol, size_cost=size_cost)
+    found = plan_search(W, plan, sizes, tol=tol, size_cost=SIZE_COST)
     b = found[0]
     M = np.eye(4)
     M[:2, :2] = b["A"]
