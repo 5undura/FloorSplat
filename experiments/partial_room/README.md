@@ -83,15 +83,17 @@ The limits were chosen on the sections above. Here they are tried on floors that
   more images off than before, wrong if not.
 - **Fixed whatever comes out**: every limit in `gather.py`. If something fails it is described, not tuned on these sections.
 
-### Result so far: PS_2
+### Result so far: PS_2 and BE_0
 | Section | Images before | After | Error before: median / max | Brought back: median / max | Off, before / after | Time added |
 |---|---|---|---|---|---|---|
 | PS_2 e, method as planned | 201 of 268 | **268** | 0.05 / 0.08 m | 0.07 / 0.09 m | 0 / **1** | 98 s |
 | PS_2 e, after the fix below | 201 of 268 | **268** | 0.05 / 0.08 m | 0.05 / 0.08 m | 0 / 0 | 67 s |
 | PS_2 f, with the fix, unseen | 267 of 422 | **422** | 0.05 / 0.13 m | 0.04 / 0.10 m | 0 / 0 | 138 s |
+| BE_0 b, with the fix, unseen | 237 of 408 | **338** | 0.03 / 0.06 m | 0.38 / **0.92 m** | 0 / 0 | 268 s |
+| BE_0 d, with the fix, unseen | 180 of 246 | **246** | 0.05 / 0.10 m | 0.06 / 0.12 m | 0 / 0 | 78 s |
 | PS_2 d | 221 of 371 | same | 0.07 / 3.04 m | not tried, rightly: 32 images are off already, and it was noticed | 32 / 32 | 5 s |
 
-PS_2 a, b and c came out whole. The two other mappings of d are the same as d (32 and 36 off, not tried).
+PS_2 a, b and c and BE_0 a, c and e came out whole. In BE_0 b the part brought back is close to the 1 m limit and 70 images are still missing. The two other mappings of d are the same as d (32 and 36 off, not tried).
 
 **It showed a fault.** The first image of e was right before (0.04 m) and stood 7.7 m off afterwards. The smaller model had it too, 7.8 m off on 7 points: the one of the 13
 shared images that did not agree. `model_merger` took its place from there. Now shared images that do not lie on each other are left out of the smaller model before the two
