@@ -194,6 +194,33 @@ def test_gui_realign_and_offset_api(tmp_path):
     assert cl.put("/api/sections/room_r101/offset", json={"dx": 99}).status_code == 400
 
 
+def test_offset_of_a_section_that_merge_put_on_the_plan(tmp_path, monkeypatch):
+    """Its model is not in plan coordinates: the page gets the path where merge put it (it drew the raw model), and the other places."""
+    from floorsplat import scope
+    from floorsplat.stages import diagnose
+    pr, sp = realign_project(tmp_path)
+    monkeypatch.setattr(scope, "camera_centers", lambda p: np.array([[0.0, 0, 0], [1.0, 0, 0]]))
+    monkeypatch.setattr(diagnose, "paths_in_plan_coords", lambda p: False)
+    assert workspace.start_place(pr, "room_r101", sp) == {} and workspace.cameras_on_plan(pr, "room_r101", sp) in ([], [[0, 0], [1, 0]])
+    M = seams.rot_z(90.0, (0.0, 0.0, 0.0)) * np.array([[2, 2, 2, 1]] * 3 + [[1] * 4])
+    M[:2, 3] = 5, 6
+    place = {"dx": 1.0, "dy": 0.0, "yaw_deg": 180.0, "scale": 1.1, "pivot": [5, 6], "fit": 0.5, "what": "turned 180 degrees"}
+    final = M.copy()
+    final[0, 3] += 1
+    schemas.write_json(pr.layout_json, {"version": 1, "sections": {"room_r101": {
+        "matrix_4x4": final.tolist(), "source": "room_hint", "start_matrix": M.tolist(),
+        "other_places": {"sections": ["room_r101"], "places": [place]}}}})
+    s = workspace.start_place(pr, "room_r101", sp)
+    assert np.allclose(s["cams"], [[5, 6], [5, 8]]) and s["places"] == [place] and s["sections"] == ["room_r101"]
+    (sp.colmap / "register.json").parent.mkdir(parents=True, exist_ok=True)
+    (sp.colmap / "register.json").write_text("{}")
+    assert np.allclose(workspace.cameras_on_plan(pr, "room_r101", sp), [[6, 6], [6, 8]])
+    assert workspace.write_offset(sp, place)["scale"] == 1.1 and workspace.read_offset(sp)["scale"] == 1.1
+    assert workspace.write_offset(sp, {"dx": 1.0, "scale": 1})["scale"] == 1.0
+    with pytest.raises(workspace.WorkspaceError):
+        workspace.write_offset(sp, {"scale": 3})
+
+
 # ---------------- Adjust position in the building -> merge ----------------
 def test_manual_matrix(tmp_path):
     class P:

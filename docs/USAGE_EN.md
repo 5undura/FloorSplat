@@ -175,6 +175,7 @@ There is one plan but one video per section, so one video may cover only one roo
   **Warning "position in … not certain"**: the section fits the plan nearly as well somewhere else (turned 180 degrees, along another corridor), or less than half of its
   wall points are on walls of the plan. A straight corridor without side openings looks the same both ways round. Check it with **Adjust position in the building**, or draw
   its **Route (P)**, start first (two clicks for a straight corridor), and run again.
+  When the plan fits in other places too, **Place 1**, **Place 2** ... in Properties show them one by one: compare where the video starts, then **Save position** and **Build** (only merge runs again).
   Filled = selected scope, dashed = the rooms auto would pick. **Back to auto** in Properties clears your choice and goes back to automatic.
 - You can also write it in `project.yaml` instead of the app: `- {name: corridor1, video: D:/capture/1.MP4, rooms: [corridor1]}`.
   Writing different values in both places is an error (use one place only). If it is set in project.yaml, you cannot change it in the app.

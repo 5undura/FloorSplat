@@ -47,6 +47,38 @@ def test_group_finds_turn_and_size(world):
     assert min(v for k, v in rec["in_room"].items() if k != "corr") > 0.5
 
 
+def test_the_other_places_as_moves_of_the_first(world, tmp_path):
+    """What the app offers: applied like a hand-set position, each lands on the placement the search found."""
+    from floorsplat import schemas
+    M, rec = placement.group_to_plan(parts(world, ["r0"]), world[2])
+    C = cams(world[0]["r0"])
+    assert rec["candidates"]
+    for c, p in zip(rec["candidates"], placement.other_places({**rec, "size": rec["scale"]}, rec["candidates"], [3.0, 1.0])):
+        schemas.write_json(tmp_path / merge.MANUAL_OFFSET, p)
+        A = np.eye(4)
+        A[:3, :3] = c["size"] * placement.rot_z(c["yaw_deg"])[:3, :3]
+        A[:2, 3] = c["shift"]
+        want, got = C @ A[:3, :3].T + A[:3, 3], merge.manual_matrix(types.SimpleNamespace(root=tmp_path))[0] @ M
+        assert np.abs((C @ got[:3, :3].T + got[:3, 3] - want)[:, :2]).max() < 0.02 and p["what"].startswith(("turned", "moved"))
+
+
+def test_start_places_of_groups_and_single_rooms(world, monkeypatch):
+    from floorsplat import scope
+    models, truth, plan = world
+    monkeypatch.setattr(scope, "camera_centers", lambda p: cams(models[p]))
+    lay = hinted(world)
+    M, fit = placement.group_to_plan(parts(world, ["corr", "r0"]), plan)
+    for n in ("corr", "r0"):
+        lay[n] = {"matrix": M, "source": "auto_images", "plan_fit": fit}
+    one = placement.room_hint_model(models["r1"], plan, ["r1"], size_free=True)
+    lay["r1"] = {"matrix": one[0], "source": "room_hint", "room_hint": one[1]}
+    lay["r3"] = {"matrix": np.eye(4), "source": "floorplan"}
+    merge.start_places(NAMES, {n: (None, n) for n in NAMES}, lay)
+    assert lay["corr"]["other_places"] == lay["r0"]["other_places"] and lay["r0"]["other_places"]["sections"] == ["corr", "r0"]
+    assert lay["r1"]["other_places"]["sections"] == ["r1"] and 1 <= len(lay["r1"]["other_places"]["places"]) <= placement.OTHER_PLACES
+    assert np.allclose(lay["r1"]["start_matrix"], one[0]) and "start_matrix" not in lay["r3"]
+
+
 def test_group_needs_a_captured_room(world):
     M, rec = placement.group_to_plan([(n, C, X, []) for n, C, X, _ in parts(world, NAMES)], world[2])
     assert M is None and "captured room" in rec["reason"]

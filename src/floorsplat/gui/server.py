@@ -15,7 +15,7 @@ API (all under /api)
   GET  run/plan?section=&until=     pre-run check: stages to run, stages redone from scratch, rough time (workspace.run_plan)
        run/plan?section=&realign=1  "Re-align this section only" check (realign.plan: + ok, reason)
   POST run/realign {section}        redo that section only from prior + pair verification / 2nd registration (matches kept, realign.py), later stages too
-  GET  sections/{name}/offset / PUT  manual position sections/<name>/manual_offset.json {dx, dy, yaw_deg, pivot} (merge applies it before auto alignment)
+  GET  sections/{name}/offset / PUT  manual position sections/<name>/manual_offset.json {dx, dy, yaw_deg, pivot, scale} (merge applies it before auto alignment)
   POST run  {section?, until?}      run_all in the background (one at a time)
   POST project/trust                confirm the program paths project.yaml names (trust.py; run/probe answer 403 until then)
   POST run/cancel                   cancel the run (between stages + stops the running external program)
@@ -749,12 +749,13 @@ def create_app(project_root: str | Path, token: str | None = None, trust_store: 
     def get_cameras(name: str):
         p = proj()
         sp = section_paths(p, name)
-        return {"section": name, "plan_coords": p.has_space, "xy": workspace.cameras_xy(sp) if p.has_space else []}
+        return {"section": name, "plan_coords": p.has_space, "xy": workspace.cameras_on_plan(p, name, sp) if p.has_space else []}
 
     @app.get("/api/sections/{name}/offset")
     def get_offset(name: str):
-        sp = section_paths(proj(), name)
-        return {"section": name} | workspace.read_offset(sp)
+        p = proj()
+        sp = section_paths(p, name)
+        return {"section": name} | workspace.read_offset(sp) | {"start": workspace.start_place(p, name, sp)}
 
     @app.put("/api/sections/{name}/offset")
     def put_offset(name: str, data: dict = Body(...)):

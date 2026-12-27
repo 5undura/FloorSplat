@@ -291,7 +291,8 @@ looked at now, so this is not a held-out result.**
 
 ### Which place is the right one: what the candidates say
 Each section alone on the plan (no images, 40 sections, size from above): the first candidate of `plan_search` is right for 23, one of the first three for 32, any for 34. The right one
-is mostly less than 0.05 behind, so the plan of plain boxes does not decide it.
+is mostly less than 0.05 behind, so the plan of plain boxes does not decide it. The app now lets the user choose between the best six.
+On E2_3 (sizes of `6d36724`) a right one is among them for 6 of 7 sections, for all six the first or second or third; the first alone is right for 3. b is folded, none fits.
 
 **Tried and left out: the time between two recordings.** Who starts filming 10 s after the last clip cannot be far away. Candidates chosen together so that nobody walks faster than 1 m/s (plus 2 m):
 24 to 26 right instead of 23, depending on how much it counts. With gaps 10 s longer than here nothing is left of it. The clips are cut from one walk, 6 to 36 s apart, so real recordings would hardly gain.

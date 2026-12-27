@@ -20,6 +20,14 @@ listed under "Upgrading" in that release.
   the path and were taken for the floor, without a warning. A deep level that a floor nearer to the camera explains as the mirrored ceiling is now left out.
   On one public floor 6 of 6 sections are right on the plan instead of 3 (experiments/slugtrails).
 
+### Added: choose between the places a section fits on the plan
+- Look-alike corridors and stairwells often fit the plan in several places nearly equally well. **Adjust position in the building** now lists up to six (**Place 1**, **Place 2** ...),
+  shows where the video starts, and saves the right one with its turn and size. Sections joined by images move together. The warning goes away once a place is saved and merged.
+
+### Fixed: "Adjust position in the building" for sections without a route
+- Such a section was drawn in the coordinates of its own registration, not where merge had put it on the plan. It now appears in its place. Merge has to run once
+  more for this (`floorsplat run <project> --rerun merge`).
+
 ### Changed: joined sections on a floor plan
 - A group of joined sections pays for a size far from the guessed one, as single sections do, and gets a warning when less than half of its wall points are on
   walls of the plan. With a plan of plain boxes most groups get that warning, right ones too.

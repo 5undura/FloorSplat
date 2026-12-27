@@ -609,4 +609,24 @@ def group_to_plan(parts: list[tuple[str, np.ndarray, np.ndarray, list[str]]], pl
                "shift": [round(float(v), 3) for v in b["t"]], "fit": round(b["fit"], 3), "score": round(b["score"], 3),
                "in_room": {n: round(i, 3) for (n, _, _), i in zip(known, b["inside"])},
                "ambiguous": bool(other), "other": other,
-               "candidates": [{"yaw_deg": round(f["yaw"], 2), "score": round(f["score"], 3)} for f in found[1:4]]}
+               "candidates": [{"yaw_deg": round(f["yaw"], 2), "score": round(f["score"], 3), "size": round(f["size"], 4), "fit": round(f["fit"], 3),
+                               "shift": [round(float(v), 4) for v in f["t"]], "rooms": _rooms_with(cams @ f["A"].T + f["t"], every)}
+                              for f in found[1:1 + OTHER_PLACES]]}
+
+
+OTHER_PLACES = 5        # offered in the app next to the best one (SlugTrails: right one first 23 of 40 times, in the first 3 32 times)
+
+
+def other_places(chosen: dict, others: list[dict], pivot) -> list[dict]:
+    """The other placements of plan_search as moves of the chosen one, in the terms of manual_offset.json (turn and size
+    about pivot, then shift). chosen, others: {"yaw_deg", "size", "shift", "fit", "rooms"}."""
+    p, out = np.asarray(pivot, float)[:2], []
+    for c in others[:OTHER_PLACES]:
+        turn = (c["yaw_deg"] - chosen["yaw_deg"] + 180) % 360 - 180
+        k = c["size"] / chosen["size"]
+        d = k * rot_z(turn)[:2, :2] @ (p - chosen["shift"]) + c["shift"] - p
+        quarter = round(turn / 90) * 90 % 360
+        out.append({"dx": round(float(d[0]), 3), "dy": round(float(d[1]), 3), "yaw_deg": round(turn, 2), "scale": round(k, 4),
+                    "pivot": [round(float(v), 3) for v in p], "fit": round(c["fit"], 3),
+                    "what": (f"turned {quarter} degrees" if quarter else "moved along") + (f" (in {c['rooms']})" if c.get("rooms") else "")})
+    return out

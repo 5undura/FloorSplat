@@ -743,6 +743,29 @@ def room_hint_section(pr, sec, paths, plan, log=lambda m: None,
     return M, rec
 
 
+def start_places(names: list[str], secmap: dict, layout: dict) -> None:
+    """For 'Adjust position in the building': where a section that is not registered to the plan starts out ("start_matrix",
+    model -> plan before the manual position) and the other places the plan search found ("other_places")."""
+    from .. import placement, scope
+    todo = [n for n in names if n in layout and str(layout[n]["source"]).startswith(("room_hint", "auto_"))]
+    at = {}
+    for n in todo:
+        C = scope.camera_centers(secmap[n][1])
+        if C is not None and len(C):
+            at[n] = align.apply(layout[n]["matrix"], C)[:, :2]
+            layout[n]["start_matrix"] = [[round(float(v), 10) for v in row] for row in layout[n]["matrix"]]
+    for n in at:
+        e = layout[n]
+        if e.get("plan_fit"):
+            r, group = e["plan_fit"], [m for m in e["plan_fit"]["sections"] if m in at]
+            chosen, others = {**r, "size": r["scale"]}, r["candidates"]
+        elif e["source"] == "room_hint" and (e.get("room_hint") or {}).get("candidates"):
+            (chosen, *others), group = e["room_hint"]["candidates"], [n]
+        else:
+            continue
+        e["other_places"] = {"sections": group, "places": placement.other_places(chosen, others, np.median(np.concatenate([at[m] for m in group]), 0))}
+
+
 def unsure_rooms(layout: dict) -> list[str]:
     """Warnings for sections whose only evidence is their captured room, when it fits the plan in more than one way or badly."""
     out = []
@@ -2473,6 +2496,8 @@ class Merge(Stage):
         if pr.cfg.merge.room_scale_splats and on_plan and any(
                 layout[n].get("source") == "room_hint" for n in names):
             rescale_rooms(names, on_plan, layout, plys, secmap, ctx.log)
+        if plan_any is not None:
+            start_places(names, secmap, layout)
         # manual position (GUI "manual position adjust"): applied before auto alignment
         for s, p in secs:
             try:
@@ -2484,6 +2509,10 @@ class Merge(Stage):
                 layout[s.name]["source"] += "+manual"
                 layout[s.name]["manual"] = mrec
                 ctx.log(f"{s.name}: manual position (shift {mrec['dx']:+.2f}, {mrec['dy']:+.2f} m, yaw {mrec['yaw_deg']:+.1f} deg)")
+        notes[:] = [t for t in notes if not any(          # its place was chosen by hand since
+            all("manual" in layout[n] for n in e["other_places"]["sections"])
+            and t.startswith(", ".join(e["other_places"]["sections"]) + ": placed on the plan as one group")
+            for e in layout.values() if e.get("other_places"))]
         mc = pr.cfg.merge
         plan = plan_any if on_plan else None
         # seam image alignment (start placement = everything above): on success the section uses M = M_ref S

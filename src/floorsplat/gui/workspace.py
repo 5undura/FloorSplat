@@ -631,11 +631,33 @@ def read_offset(sp) -> dict:
     f = sp.root / OFFSET_FILE
     d = schemas.read_json(f) if f.exists() else {}
     return {"dx": float(d.get("dx", 0.0)), "dy": float(d.get("dy", 0.0)), "yaw_deg": float(d.get("yaw_deg", 0.0)),
-            "pivot": [float(v) for v in (d.get("pivot") or [0.0, 0.0])[:2]], "exists": f.exists()}
+            "pivot": [float(v) for v in (d.get("pivot") or [0.0, 0.0])[:2]], "scale": float(d.get("scale", 1.0)), "exists": f.exists()}
+
+
+def start_place(project, name: str, sp) -> dict:
+    """A section that merge placed on the plan (not registered to it): {"matrix" (model -> plan, before the manual
+    position), "cams" (camera path there), "sections" (moved together), "places" (others the plan fits)}. {} when it is
+    in plan coordinates already, or was registered again since."""
+    from .. import scope
+    from ..fillcore import align
+    from ..stages.merge import section_identity
+    try:
+        e = schemas.read_json(project.layout_json)["sections"][name]
+        M = np.array(e["start_matrix"], float)
+        if M.shape != (4, 4) or (e.get("model_identity") and e["model_identity"] != section_identity(sp)):
+            return {}
+        C = scope.camera_centers(sp)
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+    if C is None or not len(C):
+        return {}
+    o = e.get("other_places") or {}
+    return {"matrix": M.tolist(), "cams": align.apply(M, C)[::max(1, len(C) // 400), :2].round(3).tolist(),
+            "sections": o.get("sections") or [name], "places": o.get("places") or []}
 
 
 def write_offset(sp, data: dict) -> dict:
-    """Save dx, dy, yaw_deg, pivot (kept as given, to 1 mm / 0.001°: the page rounds only what it shows). Other keys
+    """Save dx, dy, yaw_deg, pivot and, if given, scale (kept as given, to 1 mm / 0.001°: the page rounds only what it shows). Other keys
     of an existing file (e.g. a hand-set "scale") are kept, and an unchanged file is not rewritten (its time tells
     the notices whether merge ran since). "changed" in the answer. WorkspaceError if invalid."""
     try:
@@ -645,6 +667,12 @@ def write_offset(sp, data: dict) -> dict:
         raise WorkspaceError("dx, dy, yaw_deg, pivot must be numbers")
     if len(piv) != 2 or not all(np.isfinite([dx, dy, yaw, *piv])):
         raise WorkspaceError("pivot must be [x, y] with finite numbers")
+    try:
+        scale = None if data.get("scale") is None else float(data["scale"])
+    except (TypeError, ValueError):
+        raise WorkspaceError("scale must be a number")
+    if scale is not None and not 0.5 <= scale <= 2.0:
+        raise WorkspaceError("scale must be 0.5 to 2")
     if abs(dx) > OFFSET_MAX_M or abs(dy) > OFFSET_MAX_M:
         raise WorkspaceError(f"move is limited to {OFFSET_MAX_M:g} m")
     yaw = ((yaw + 180.0) % 360.0) - 180.0
@@ -656,6 +684,8 @@ def write_offset(sp, data: dict) -> dict:
     old = old if isinstance(old, dict) else None
     vals = {"dx": round(dx, 3) + 0.0, "dy": round(dy, 3) + 0.0, "yaw_deg": round(yaw, 3) + 0.0,
             "pivot": [round(v, 3) + 0.0 for v in piv]}
+    if scale is not None and (scale != 1.0 or "scale" in (old or {})):
+        vals["scale"] = round(scale, 5)
     out = {"version": schemas.VERSION} | (old or {}) | vals
     if old is not None and out == ({"version": schemas.VERSION} | old):
         return vals | {"changed": False}
@@ -733,6 +763,22 @@ def cameras_xy(sp, n: int = 400) -> list[list[float]]:
         return []
     step = max(1, len(c) // n)
     return [[round(float(p[0]), 3), round(float(p[1]), 3)] for p in c[::step]]
+
+
+def cameras_on_plan(project, name: str, sp) -> list[list[float]]:
+    """cameras_xy, for a section that is not registered to the plan where merge has put it ([] before that)."""
+    from ..stages.diagnose import paths_in_plan_coords
+    try:
+        if not sp.colmap.joinpath("register.json").exists() or paths_in_plan_coords(sp):
+            return cameras_xy(sp)
+    except (OSError, ValueError):
+        return cameras_xy(sp)
+    start = start_place(project, name, sp)
+    if not start:
+        return []
+    M = np.array(schemas.read_json(project.layout_json)["sections"][name]["matrix_4x4"], float) @ np.linalg.inv(np.array(start["matrix"]))
+    c = np.array(start["cams"])
+    return (c @ M[:2, :2].T + M[:2, 3]).round(3).tolist()
 
 
 # ---------- pre-run check (12-01: pressing Build on a section with interrupted registration silently restarted hours of registration) ----------

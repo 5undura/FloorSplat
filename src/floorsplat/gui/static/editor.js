@@ -1105,9 +1105,9 @@ export function createEditor(app) {
   };
 
   // ---------- adjust position (sections off by more than 2.5 m at merge): drag to move in 0.1 m, rotate by handle in 1° ----------
-  // sections/<section>/manual_offset.json {dx, dy, yaw_deg, pivot}. merge applies it before automatic seam alignment
+  // sections/<section>/manual_offset.json {dx, dy, yaw_deg, pivot, scale}. merge applies it before automatic seam alignment
   const nudgeXf = (o, [x, y]) => {
-    const a = o.yaw * RAD, c = Math.cos(a), s = Math.sin(a), px = x - o.pivot[0], py = y - o.pivot[1];
+    const a = o.yaw * RAD, c = Math.cos(a) * o.scale, s = Math.sin(a) * o.scale, px = x - o.pivot[0], py = y - o.pivot[1];
     return [c * px - s * py + o.pivot[0] + o.dx, s * px + c * py + o.pivot[1] + o.dy];
   };
   function nudgeHandle(o) {
@@ -1121,7 +1121,12 @@ export function createEditor(app) {
       if (!ply) { o.msg = 'No built result yet: showing the camera path only.'; return; }
       const buf = await (await apiFetch(`/api/results/points?path=${encodeURIComponent(ply.path)}&n=60000`)).arrayBuffer();
       const n = new DataView(buf).getUint32(0, true), xyz = new Float32Array(buf, 4, n * 3), out = [];
-      for (let i = 0; i < n; i++) { const z = xyz[3 * i + 2]; if (z > 0.3 && z < 2.0) out.push([xyz[3 * i], xyz[3 * i + 1]]); }
+      const M = o.start.matrix;       // a section placed by merge is not in plan coordinates itself
+      for (let i = 0; i < n; i++) {
+        let p = [xyz[3 * i], xyz[3 * i + 1], xyz[3 * i + 2]];
+        if (M) p = M.slice(0, 3).map(r => r[0] * p[0] + r[1] * p[1] + r[2] * p[2] + r[3]);
+        if (p[2] > 0.3 && p[2] < 2.0) out.push([p[0], p[1]]);
+      }
       const step = Math.max(1, Math.floor(out.length / 15000));
       o.pts = out.filter((_, i) => i % step === 0);
     } catch (e) { o.msg = `Could not load the 3D points: ${e.message}`; }
@@ -1134,18 +1139,21 @@ export function createEditor(app) {
     if (name !== E.sec) await app.selectSection(name);
     let off = { dx: 0, dy: 0, yaw_deg: 0, pivot: [0, 0], exists: false };
     try { off = await api(`/api/sections/${encodeURIComponent(name)}/offset`); } catch (e) { toast(e.message, true); return; }
-    let cams = E.cams[name];
+    const start = off.start || {};
+    let cams = start.cams || E.cams[name];
     if (!cams) {       // a failure or an empty answer is not cached: the next build makes them
       try { cams = (await api(`/api/sections/${encodeURIComponent(name)}/cameras`)).xy; } catch { cams = null; }
       cams = Array.isArray(cams) ? cams : [];
       if (cams.length) E.cams[name] = cams;
     }
-    const o = { kind: 'nudge', section: name, dx: off.dx, dy: off.dy, yaw: off.yaw_deg, pivot: off.pivot, cams, pts: [], saved: true, msg: '' };
+    const o = { kind: 'nudge', section: name, dx: off.dx, dy: off.dy, yaw: off.yaw_deg, scale: off.scale || 1, pivot: off.pivot, cams, start, pts: [], saved: true, msg: '' };
     if (!off.exists) {
       const src = cams.length ? cams : (E.paths[name]?.stroke || []);
       if (src.length) o.pivot = [r3(src.reduce((a, p) => a + p[0], 0) / src.length), r3(src.reduce((a, p) => a + p[1], 0) / src.length)];
     }
-    o.saved0 = JSON.stringify([o.dx, o.dy, o.yaw]); o.exists = !!off.exists;
+    // the place merge chose and the others the plan fits, each as an offset
+    o.places = start.places?.length ? [{ dx: 0, dy: 0, yaw_deg: 0, scale: 1, pivot: start.places[0].pivot, what: 'as merge placed it' }, ...start.places] : [];
+    o.saved0 = nudgeKey(o); o.exists = !!off.exists;
     o.draw = g => {
       const col = secColor(name);
       g.save(); g.globalAlpha = 0.55; g.fillStyle = col;
@@ -1153,6 +1161,11 @@ export function createEditor(app) {
       g.globalAlpha = 1; g.strokeStyle = col; g.lineWidth = 2.5; g.lineJoin = 'round'; g.beginPath();
       o.cams.forEach((p, i) => { const [x, y] = nudgeXf(o, p); i ? g.lineTo(view.sx(x), view.sy(y)) : g.moveTo(view.sx(x), view.sy(y)); });
       g.stroke();
+      if (o.cams.length) {              // turned round, a straight walk looks the same: show where it begins
+        const [x, y] = nudgeXf(o, o.cams[0]);
+        g.fillStyle = T.bg; g.beginPath(); g.arc(view.sx(x), view.sy(y), 6, 0, 7); g.fill(); g.stroke();
+        g.font = '600 12px system-ui'; g.fillStyle = T.label; view.label('Video starts here', view.sx(x), view.sy(y) + 20);
+      }
       const { c, h } = nudgeHandle(o);
       g.strokeStyle = T.handle; g.lineWidth = 1.5; g.setLineDash([4, 3]); g.beginPath();
       g.moveTo(view.sx(c[0]), view.sy(c[1])); g.lineTo(view.sx(h[0]), view.sy(h[1])); g.stroke(); g.setLineDash([]);
@@ -1183,15 +1196,27 @@ export function createEditor(app) {
     props(); view.redraw();
     loadNudgePoints(o);
   };
-  function nudgeChanged() { const o = E.overlay; o.saved = JSON.stringify([o.dx, o.dy, o.yaw]) === o.saved0; view.redraw(); props(); }
+  const nudgeKey = o => JSON.stringify([o.dx, o.dy, o.yaw, o.scale]);
+  const nudgeAt = (o, p) => o.dx === p.dx && o.dy === p.dy && o.yaw === p.yaw_deg && o.scale === p.scale;
+  E.pickPlace = i => {
+    const o = E.overlay, p = o?.kind === 'nudge' && o.places[i]; if (!p) return;
+    Object.assign(o, { dx: p.dx, dy: p.dy, yaw: p.yaw_deg, scale: p.scale, pivot: p.pivot, picked: true });
+    view.fit([...o.cams.map(q => nudgeXf(o, q)), ...o.cams]);
+    nudgeChanged();
+  };
+  function nudgeChanged() { const o = E.overlay; o.saved = nudgeKey(o) === o.saved0; view.redraw(); props(); }
   E.saveNudge = async () => {
     const o = E.overlay; if (o?.kind !== 'nudge') return;
     if (o.saved && o.exists) { toast('Position unchanged: nothing to save'); return; }
     try {
-      const r = await api(`/api/sections/${encodeURIComponent(o.section)}/offset`, { method: 'PUT', body: { dx: o.dx, dy: o.dy, yaw_deg: o.yaw, pivot: o.pivot } });
-      o.dx = r.dx; o.dy = r.dy; o.yaw = r.yaw_deg; o.saved0 = JSON.stringify([o.dx, o.dy, o.yaw]); o.saved = true; o.exists = true;
+      const body = { dx: o.dx, dy: o.dy, yaw_deg: o.yaw, pivot: o.pivot, scale: o.scale };
+      // sections joined by their images go to the other place together
+      const others = o.picked ? o.start.sections.filter(n => n !== o.section) : [];
+      for (const n of others) await api(`/api/sections/${encodeURIComponent(n)}/offset`, { method: 'PUT', body });
+      const r = await api(`/api/sections/${encodeURIComponent(o.section)}/offset`, { method: 'PUT', body });
+      o.dx = r.dx; o.dy = r.dy; o.yaw = r.yaw_deg; o.saved0 = nudgeKey(o); o.saved = true; o.exists = true;
       if (r.changed === false) toast('Position unchanged: nothing to save');
-      else { toast('Position saved. The next build only re-runs the merge.', 'ok'); app.offsetSaved?.(o.section); }
+      else { toast('Position saved. The next build only re-runs the merge.', 'ok'); for (const n of others) app.offsetSaved?.(n); app.offsetSaved?.(o.section); }
     } catch (e) { toast(e.message, true); }
     props(); view.redraw();
   };
@@ -1204,6 +1229,9 @@ export function createEditor(app) {
   function nudgeProps(el) {
     const o = E.overlay;
     el.innerHTML = `<h4><span class="sw" style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${secColor(o.section)}"></span> ${esc(o.section)}: adjust position</h4>
+      ${o.places.length ? `<p class="help">The plan fits this section in more than one place. Compare where the video starts, and keep the one that is right${o.start.sections.length > 1 ? ` (moves ${esc(o.start.sections.join(', '))} together)` : ''}:</p>
+      <div class="btnrow" id="nd-places">${o.places.map((p, i) => `<button data-place="${i}" class="${nudgeAt(o, p) ? 'on' : ''}" aria-pressed="${nudgeAt(o, p)}">Place ${i + 1}</button>`).join('')}</div>
+      <p class="small muted">${esc(o.places.find(p => nudgeAt(o, p))?.what || 'moved by hand')}</p>` : ''}
       <p class="help">Drag to move, drag the round handle to turn. Rough is enough: the seams are fitted automatically.</p>
       <div class="form"><label for="nd-dx">X (m)</label><input type="number" step="0.1" id="nd-dx" value="${r3(o.dx)}">
         <label for="nd-dy">Y (m)</label><input type="number" step="0.1" id="nd-dy" value="${r3(o.dy)}">
@@ -1214,8 +1242,9 @@ export function createEditor(app) {
     for (const [id, k] of [['nd-dx', 'dx'], ['nd-dy', 'dy'], ['nd-yaw', 'yaw']]) {     // typed values are kept as typed (to 1 mm)
       $('#' + id).onchange = e => { const v = parseFloat(e.target.value); if (Number.isFinite(v)) { o[k] = r3(v); nudgeChanged(); } };
     }
+    el.querySelectorAll('#nd-places button').forEach(b => b.onclick = () => { E.pickPlace(+b.dataset.place); $(`#nd-places [data-place="${b.dataset.place}"]`)?.focus(); });
     $('#nd-save').onclick = E.saveNudge;
-    $('#nd-zero').onclick = () => { o.dx = 0; o.dy = 0; o.yaw = 0; nudgeChanged(); };
+    $('#nd-zero').onclick = () => { o.dx = 0; o.dy = 0; o.yaw = 0; o.scale = 1; if (o.places.length) o.picked = true; nudgeChanged(); };
     $('#nd-stop').onclick = () => E.stopNudge();
   }
 
