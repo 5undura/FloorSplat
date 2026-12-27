@@ -15,6 +15,15 @@ listed under "Upgrading" in that release.
   10 parts measured), which no check sees; `diagnose` names the part and its seconds.
 - Registration no longer says "the result covers part of the section" when fewer than 10 images are missing from the model used and COLMAP also left a small second one.
 
+### Fixed: a polished floor made sections 3 times too small
+- Without a measured length the size comes from the camera height above the floor. Ceiling lamps mirrored in a polished floor could be the clearest level under
+  the path and were taken for the floor, without a warning. A deep level that a floor nearer to the camera explains as the mirrored ceiling is now left out.
+  On one public floor 6 of 6 sections are right on the plan instead of 3 (experiments/slugtrails).
+
+### Changed: joined sections on a floor plan
+- A group of joined sections pays for a size far from the guessed one, as single sections do, and gets a warning when less than half of its wall points are on
+  walls of the plan. With a plan of plain boxes most groups get that warning, right ones too.
+
 ### Fixed: with a floor plan, one group of unsure size made the other sections too small
 - Sections joined by images are placed on the plan as one group, and its size was then used for all sections that no image joins. This also happened when
   the plan could not settle the group's size. That size is now passed on only when the group's place is certain:

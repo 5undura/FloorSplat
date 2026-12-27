@@ -55,7 +55,7 @@ On the registered sections it was not reliable enough even to warn.
 ## Limits
 - A warning does not repair the size: 16c and 5d (0.24) stay far off. `scale.known_length` does.
 - The real camera height is not known, so 10 to 20% may come from the assumed 1.4 m.
-- The mirrored floors are simulated. No real polished floor was measured.
+- The mirrored floors are simulated. The first real one (SlugTrails PS_2, 12-27) was missed: too few mirrored points for `mirror_floor`, but the ceiling lamps in the floor were the clearest level. Fixed, see `../slugtrails`.
 - 3 of 38 sections were left out because their registration was broken (over 0.6 m).
 
 ## Data and repeat

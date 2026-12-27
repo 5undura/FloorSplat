@@ -270,8 +270,34 @@ Horizontal error, size against the truth (180 = turned round):
   The floor is polished and mirrors the ceiling lamps; mirrored points lie that deep. Registration itself is fine (0.05 to 0.07 m). There was no warning about the size. No vote between 0.7 and 1.4 can repair that.
 - **The new warning for groups that fit the plan poorly fires on nearly everything**: it covers the 2 wrong ones of BE_0 that went without, but also 6 right ones that had none. 13 of 15 right sections are warned about now, so a warning says little.
 
+## A polished floor, and what is left of the common size (2026-12-27)
+**Result: with the plan 26 of all 40 sections are right, with the program before the held-out test (`96f1aa4`) 20. All 14 wrong ones carry a warning. These six floors have all been
+looked at now, so this is not a held-out result.**
+
+| Right | PS_2 | BE_0 | E2_3 | BE_1 | BE_2 | E2_2 | All |
+|---|---|---|---|---|---|---|---|
+| `96f1aa4` | 3 of 6 | 2 of 5 | 3 of 7 | 6 of 8 | 3 of 6 | 3 of 8 | 20 of 40 |
+| common size (`6d36724`) | 3 | 3 | 3 | 6 | 5 | 4 | 24 |
+| **now** | **6** | 3 | 3 | 6 | 5 | 3 | **26** |
+
+- **The common size is taken out again**, as the rules above say. On the two floors it was made on it had placed one section more than what is kept.
+- Kept from it: the size cost for joined groups (BE_0 a, BE_2 a and b) and the warning for groups that fit the plan poorly. Of the 26 right sections 21 are warned about.
+- BE_0 and BE_1 were not run again: the vote had not been used there. The other four were, with the vote off; PS_2 also with the next point, from `walls` on.
+- **Polished floor** (`scale_cue.mirrored_ceiling`): the lamps of the ceiling, seen in the floor, were the clearest level under the path on PS_2 a, b and c. A mirrored ceiling lies as far
+  under the floor as the real one is above it. So if a level nearer to the camera explains the deep one that way, with the floor seen on a quarter of the path and the ceiling too, it is
+  the floor. The smaller of the two shares was 0.41 to 0.67 on those three and at most 0.07 on the 32 sections where the level was right.
+  It also held on BE_1 d and BE_2 a (0.70, 0.36), where the wrong level had not been used. The limit of 0.25 was set on these sections.
+- `floor.py`, 39 sections (BE_0 e is folded): size within 10% 34, before 31; over 1.3 times off 0, before 3, all without a warning. On PS_2 the three went from 9.0, 7.6 and 12.6 m off to 1.35, 0.26 and 0.17 m.
+
+### Which place is the right one: what the candidates say
+Each section alone on the plan (no images, 40 sections, size from above): the first candidate of `plan_search` is right for 23, one of the first three for 32, any for 34. The right one
+is mostly less than 0.05 behind, so the plan of plain boxes does not decide it.
+
+**Tried and left out: the time between two recordings.** Who starts filming 10 s after the last clip cannot be far away. Candidates chosen together so that nobody walks faster than 1 m/s (plus 2 m):
+24 to 26 right instead of 23, depending on how much it counts. With gaps 10 s longer than here nothing is left of it. The clips are cut from one walk, 6 to 36 s apart, so real recordings would hardly gain.
+
 ## Limits
-- Two floors, one walk each, 14 sections. These are counts, not rates. As recorded: BE_2 only, registration only.
+- Six floors, one walk each, 40 sections; the parts above the held-out test are about two of them (14 sections). These are counts, not rates. As recorded: BE_2 only, registration only.
 - The as-recorded sections were registered with two mapper threads up to e, c again and f with one.
 - A first try with 300 images per section instead of the default 1100 was stopped after one section (195 of 298 images) and not used.
 
@@ -284,4 +310,5 @@ python score.py BE_2 BE_2_walk/p reg          # then merge, link
 python plan.py BE_2 <copy of the project>     # with the plan
 python pairs.py E2_2 E2_2_walk/p
 python repeat.py BE_2 BE_2_walk/p b,c,d,e 1,2,3
+python floor.py BE_2 E2_2                    # size from the camera height
 ```
