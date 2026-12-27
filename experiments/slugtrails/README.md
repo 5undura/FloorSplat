@@ -297,6 +297,21 @@ On E2_3 (sizes of `6d36724`) a right one is among them for 6 of 7 sections, for 
 **Tried and left out: the time between two recordings.** Who starts filming 10 s after the last clip cannot be far away. Candidates chosen together so that nobody walks faster than 1 m/s (plus 2 m):
 24 to 26 right instead of 23, depending on how much it counts. With gaps 10 s longer than here nothing is left of it. The clips are cut from one walk, 6 to 36 s apart, so real recordings would hardly gain.
 
+**Tried and left out: the real walls instead of plain boxes.** The same search, but wall points are compared with the lines of the CAD file (`maps/<floor>/walls.csv`) near the corridors.
+Right = within 2 m. "Clear" = 0.05 ahead of the next place and fit of 0.5 or more.
+
+| Walls | First right | One of first three | Any | Clear: right / wrong |
+|---|---|---|---|---|
+| boxes (as now) | 23 | 32 | 34 | 4 / 0 |
+| CAD lines up to 0.6 m outside the boxes | 11 | 26 | 31 | 3 / 3 |
+| CAD lines up to 1.5 m | 13 | 25 | 32 | 5 / 2 |
+| CAD lines up to 5 m | 12 | 23 | 32 | 5 / 3 |
+| boxes and CAD lines up to 0.6 m | 17 | 28 | 35 | 9 / 2 |
+| CAD lines up to 0.6 m, minus the fit expected by chance | 15 | 26 | 31 | 4 / 3 |
+| boxes, minus the fit expected by chance | 24 | 32 | 34 | 4 / 0 |
+
+More lines did not help, and some wrong places then look certain. Why was not tested. The CAD lines were used as they are; a plan cleaned by hand, with only recesses and doors added, was not tried.
+
 ## Limits
 - Six floors, one walk each, 40 sections; the parts above the held-out test are about two of them (14 sections). These are counts, not rates. As recorded: BE_2 only, registration only.
 - The as-recorded sections were registered with two mapper threads up to e, c again and f with one.
