@@ -1,0 +1,43 @@
+name: I tried it on a building
+description: Tell us how FloorSplat did on your own footage. Failures are as useful as successes.
+title: "Building report: "
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Issues are public. Please leave out videos, photos and paths that show people, names or places you may not share.
+  - type: dropdown
+    id: outcome
+    attributes:
+      label: How did it go?
+      options:
+        - One model of the whole place, looks right
+        - Finished, but parts are wrong or missing
+        - Stopped with an error
+        - Did not get past the installation
+    validations:
+      required: true
+  - type: textarea
+    id: place
+    attributes:
+      label: What did you film?
+      description: For example "one corridor and two rooms, 3 clips, iPhone 15, 4K 30 fps". Did you use a floor plan?
+    validations:
+      required: true
+  - type: input
+    id: pc
+    attributes:
+      label: GPU, its memory, and operating system
+      placeholder: RTX 4070 12 GB, Windows 11
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: What was good, what was wrong?
+      description: Warnings from report.html, times and screenshots help.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `floorsplat --version`

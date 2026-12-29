@@ -27,7 +27,7 @@ white walls, dark rooms and corridors that all look alike.
 
 <p align="center">
   <img src="docs/img/gui_3_result.png" alt="Local web UI showing the merged building" width="80%">
-  <br><sub>The local web UI: import a plan (optional), add clips, run, and inspect the merged building.</sub>
+  <br><sub>The local web UI: import a plan (optional), add clips, run, and inspect the merged building. Shown with synthetic example data, not a scan.</sub>
 </p>
 
 ## Quick start
@@ -51,6 +51,9 @@ Example project files: [examples/first_run](examples/first_run/project.yaml) (a 
 [examples/demo](examples/demo) (a drawn floor plan with two sections whose videos are intentionally left out:
 `floorsplat gui examples/demo` opens the editor without any video or GPU and says so in a banner; to build, add your own
 video).
+
+**Tried it on your own building?** [Tell us how it went](https://github.com/5undura/FloorSplat/issues/new?template=building_report.yml), failures included: FloorSplat has
+been validated on one building so far, so every other one helps.
 
 How to film: **[docs/CAPTURE.md](docs/CAPTURE.md)**. When something fails: **[docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)**.
 
