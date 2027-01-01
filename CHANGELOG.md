@@ -6,6 +6,10 @@ listed under "Upgrading" in that release.
 
 ## [Unreleased]
 
+### Added: GPU decoding while looking for sharp frames
+- `extract.gpu_decode: auto` (default `off`) reads the video with GPU decoding in the first pass of `extract`: 1.6 times faster on iPhone 4K HEVC with an RTX 3060 Ti.
+  Saved frames still come from the CPU; a few frame picks can move by some frames. Videos the GPU cannot decode are read on the CPU as before.
+
 ### Added: the part of a video that registration leaves out is brought back
 - A fast turn often splits a video into several models, and only the largest was used. Without a floor plan, `register` now lays the other models on it
   by shared images and adds frames that `extract` had left out around the break (`register.gather_parts`, on by default). In 7 of 11 split sections 20

@@ -77,6 +77,12 @@ class ExtractCfg:
     # longest side of the frames saved from a video, px (null = video size). Saves disk before registration; the video
     # itself is not changed. Registration was as good at 2048 px as at 3114 (experiments/disk); not tried in training
     max_size: int | None = None
+    # "auto" = find the sharp frames of a video with GPU decoding (Direct3D 11 on Windows, through OpenCV), "off" = CPU only.
+    # iPhone 4K 60 fps HEVC, RTX 3060 Ti: first pass 1.6 times faster (17 -> 26 to 28 frames/s), whole stage 1.4 to 1.5.
+    # Saved frames are always read on the CPU, but the GPU converts colors slightly differently (mean 0.9 of 255), so a few
+    # picks move: on two clips 91 and 93 of about 100 were the same, the others 1 to 6 frames away. Goes back to the CPU when the GPU
+    # cannot do it. Needs max_frames > 0
+    gpu_decode: str = "off"
 
 
 @dataclass
@@ -902,6 +908,7 @@ class ProjectConfig:
 _ENUMS = {
     ("gpu_profile",): {"auto", "4gb", "6gb", "8gb", "12gb", "16gb", "24gb", "32gb"},
     ("tools", "lingbot_version"): {"auto", "1", "2"},
+    ("extract", "gpu_decode"): {"off", "auto"},
     ("register", "matcher"): {"sequential", "exhaustive"},
     ("register", "mapper"): {"incremental", "global"},
     ("register", "pass2_mapper"): {"incremental", "global"},

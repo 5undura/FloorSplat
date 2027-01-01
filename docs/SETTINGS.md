@@ -59,6 +59,7 @@ Default `auto`. Values: 12gb / 16gb / 24gb / 32gb / 4gb / 6gb / 8gb / auto. auto
 | `max_photos` | `0` |  | photo folders (sections[].images): limit on photos kept (0 = all). Separate from max_frames: a photo set is already a selection, and 3,000 photos silently cut to 1,100 surprised (P14-5) |
 | `mixed_cameras` | `largest` |  | photo folder mixing cameras/lenses (EXIF model + focal length): "largest" keeps the largest group, "all" keeps them all. Whenever 2+ groups are kept (also a zoom lens with no dominant focal length), register gives each group its own COLMAP camera (colmap/database.split_cameras, P14-4) |
 | `max_size` | `null` |  | longest side of the frames saved from a video, px (null = video size). Saves disk before registration; the video itself is not changed. Registration was as good at 2048 px as at 3114 (experiments/disk); not tried in training |
+| `gpu_decode` | `off` | auto / off | "auto" = find the sharp frames of a video with GPU decoding (Direct3D 11 on Windows, through OpenCV), "off" = CPU only. iPhone 4K 60 fps HEVC, RTX 3060 Ti: first pass 1.6 times faster (17 -> 26 to 28 frames/s), whole stage 1.4 to 1.5. Saved frames are always read on the CPU, but the GPU converts colors slightly differently (mean 0.9 of 255), so a few picks move: on two clips 91 and 93 of about 100 were the same, the others 1 to 6 frames away. Goes back to the CPU when the GPU cannot do it. Needs max_frames > 0 |
 
 ## `register`
 

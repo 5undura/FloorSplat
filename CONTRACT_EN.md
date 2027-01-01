@@ -242,7 +242,7 @@ Image folder (`sections[].images`; using it together with video is a config erro
 Frame limit (`extract.max_frames`, default 1100, 0 = no limit = the example above): the video is read twice (1st pass: candidates and inter-frame motion only; 2nd pass: saves only the chosen frames, indices continuous).
 Along with `args.max_frames`, `"candidates"` (candidate count), `"forced_candidates"`, `"forced"` (forced frames kept) and `"thin"` are added:
 `{"method": "time_motion_bins", "applied", "budget", "candidates", "kept", "forced_candidates", "forced_kept", "bins", "time_weight",
-"gap_limit_s", "max_gap_s", "cand_max_gap_s", "filled", "removed", "over_budget", "motion", "read_seconds"}` (with `applied: false`, only the first five and `forced_kept`).
+"gap_limit_s", "max_gap_s", "cand_max_gap_s", "filled", "removed", "over_budget", "motion", "read_seconds", "gpu_decode"?}` (`gpu_decode: true` only when the 1st pass was decoded on the GPU, `extract.gpu_decode: auto`; the 2nd pass always reads on the CPU; with `applied: false`, only the first five and `forced_kept`).
 A changed max_frames applies only with `--rerun extract` (previous frames go to `frames_prev_<time>`). If a finished extraction has more frames than max_frames, the log only notes it.
 
 ### floorplan/plan.json (written by B)

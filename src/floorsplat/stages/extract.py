@@ -16,6 +16,9 @@ candidate per bin (forced candidates x0.85). Bin count = largest value with coun
 Turns have high motion, so u grows fast and more frames are kept there.
 Then gaps > gap_limit seconds are filled from candidates, and any excess is removed where gaps don't grow (smallest
 u spacing first). Same input -> same output
+
+GPU decoding (gpu_decode "auto", project.yaml extract.gpu_decode, with max_frames > 0): only pass 1 uses it, pass 2
+always reads on the CPU, so a saved frame has the same pixels either way. See _gpu_measured
 """
 from __future__ import annotations
 
@@ -47,6 +50,7 @@ class PickArgs:
     max_frames: int = 0          # frame limit (0 = no limit = single pass like pick_best)
     thin_time_weight: float = 0.5  # share of time in the thinning coordinate (rest is motion). 1 = evenly by time only
     thin_gap_s: float = 0.0      # allowed gap after thinning (s). 0 = auto max(1.5, 2.5 x duration/max_frames)
+    gpu_decode: str = "off"      # "auto" = pass 1 decodes on the GPU when that works (needs max_frames > 0)
 
 
 SPARSE_GAP_S = 0.7              # kept frames further apart than this (median) -> warning (40 min video at 1100: 2.17 s)
@@ -274,9 +278,142 @@ def few_frames_note(a, kept: int, seconds: float) -> str | None:
                "--rerun extract" if lower < a.min_diff else ""))
 
 
-def _scan(video: str, a: PickArgs, log: Callable[[str], None], on_keep) -> dict:
-    """Read the video once with the pick_best rules. Calls on_keep(frame, index, forced) for each kept frame.
-    Returns: fps, total (frames read), header (frame count from video info), forced,
+def _thumb(gray):
+    import cv2
+    import numpy as np
+    return cv2.resize(gray, (160, int(160 * gray.shape[0] / gray.shape[1])),
+                      interpolation=cv2.INTER_AREA).astype(np.int16)
+
+
+def _cpu_measured(cap, a: PickArgs, fps: float):
+    """(frame, time in s, sharpness, thumbnail) of every frame in order."""
+    idx = 0
+    while True:
+        ok, frame = cap.read()
+        if not ok:
+            return
+        t = _pos_s(cap, idx, fps)
+        sharp, gray = _sharpness(frame, a.sharp_res)
+        yield frame, t, sharp, _thumb(gray)
+        idx += 1
+
+
+GPU_READERS = 3        # captures sharing the frames. One alone is no faster than the CPU (see _gpu_measured)
+GPU_MAX_DIFF = 4.0     # first frame, GPU against CPU: mean difference (0-255). iPhone 4K HEVC: 0.9 (color conversion)
+
+
+class GpuDecodeError(RuntimeError):
+    """GPU decoding does not work for this video: read it on the CPU."""
+
+
+def _open_gpu(video: str):
+    import cv2
+    try:
+        cap = cv2.VideoCapture(str(video), cv2.CAP_FFMPEG,
+                               [cv2.CAP_PROP_HW_ACCELERATION, cv2.VIDEO_ACCELERATION_ANY])
+    except (cv2.error, AttributeError) as e:
+        raise GpuDecodeError(str(e)) from None
+    if not cap.isOpened() or cap.get(cv2.CAP_PROP_HW_ACCELERATION) == cv2.VIDEO_ACCELERATION_NONE:
+        cap.release()
+        raise GpuDecodeError("this OpenCV / GPU does not decode this video format")
+    return cap
+
+
+def _gpu_check(video: str) -> None:
+    """The first frame must look like the CPU's: same size and way up (phone rotation), same colors (HDR)."""
+    import numpy as np
+    got = []
+    for cap in (_open(video), _open_gpu(video)):
+        ok, frame = cap.read()
+        cap.release()
+        if not ok:
+            raise GpuDecodeError("no first frame")
+        got.append(frame)
+    if got[0].shape != got[1].shape:
+        raise GpuDecodeError(f"frame size {got[1].shape} instead of {got[0].shape}")
+    d = float(np.abs(got[0].astype(np.int16) - got[1]).mean())
+    if d > GPU_MAX_DIFF:
+        raise GpuDecodeError(f"its colors differ from the CPU's by {d:.1f} of 255")
+
+
+def _gpu_measured(video: str, a: PickArgs, fps: float, header: int):
+    """Like _cpu_measured with GPU decoding, without the frame (None). Decoding was never the slow part: copying a
+    4K frame out, converting it to BGR and turning it upright takes one CPU core most of the time. So GPU_READERS captures
+    each skip through the whole video on the GPU (cheap) and convert and measure every GPU_READERS-th frame.
+    Raises GpuDecodeError when a reader fails or the number of frames is not the header's."""
+    import queue
+    import threading
+    n = GPU_READERS
+    stop = threading.Event()
+    out = [queue.Queue(maxsize=8) for _ in range(n)]
+
+    def put(k: int, item) -> None:
+        while not stop.is_set():
+            try:
+                return out[k].put(item, timeout=0.2)
+            except queue.Full:
+                pass
+
+    def read(k: int) -> None:
+        cap = None
+        try:
+            cap = _open_gpu(video)
+            idx = 0
+            while not stop.is_set() and cap.grab():
+                if idx % n == k:
+                    t = _pos_s(cap, idx, fps)
+                    ok, frame = cap.retrieve()
+                    if not ok:
+                        raise GpuDecodeError(f"frame {idx} could not be read")
+                    sharp, gray = _sharpness(frame, a.sharp_res)
+                    put(k, (None, t, sharp, _thumb(gray)))
+                idx += 1
+            put(k, None)
+        except Exception as e:  # noqa: BLE001 - handed to the scan, which starts again on the CPU
+            put(k, e)
+        finally:
+            if cap is not None:
+                cap.release()
+
+    threads = [threading.Thread(target=read, args=(k,), daemon=True) for k in range(n)]
+    for th in threads:
+        th.start()
+    try:
+        idx = 0
+        while True:
+            item = out[idx % n].get()
+            if isinstance(item, Exception):
+                raise GpuDecodeError(str(item))
+            if item is None:
+                if idx != header:
+                    raise GpuDecodeError(f"it read {idx} frames, the video header says {header}")
+                return
+            yield item
+            idx += 1
+    finally:
+        stop.set()
+        for th in threads:
+            th.join()
+
+
+def _scan_candidates(video: str, a: PickArgs, log: Callable[[str], None]) -> tuple[dict, list]:
+    """Pass 1: (_scan result, [(index, sharpness, forced)]). On the GPU with gpu_decode "auto" if that works, else CPU."""
+    def scan(gpu: bool):
+        cands: list[tuple[int, float, bool]] = []
+        return _scan(video, a, log, lambda fr, i, f, s: cands.append((i, float(s), bool(f))), gpu=gpu), cands
+    if a.gpu_decode == "auto":
+        try:
+            _gpu_check(video)
+            r, cands = scan(True)
+            return {**r, "gpu": True}, cands
+        except GpuDecodeError as e:
+            log(f"GPU decoding not used ({e}): reading on the CPU")
+    return scan(False)
+
+
+def _scan(video: str, a: PickArgs, log: Callable[[str], None], on_keep, gpu: bool = False) -> dict:
+    """Read the video once with the pick_best rules. Calls on_keep(frame, index, forced) for each kept frame (gpu: the
+    frame is None). Returns: fps, total (frames read), header (frame count from video info), forced,
     motion (inter-frame thumbnail diff per index)."""
     import cv2
     import numpy as np
@@ -298,21 +435,25 @@ def _scan(video: str, a: PickArgs, log: Callable[[str], None], on_keep) -> dict:
     times: list[float] = []     # presentation time (s) of each frame read: variable frame rate safe (phones)
     t0 = time.time()
     from ..colmap.runner import check_cancel
+    frames = _gpu_measured(video, a, fps, header) if gpu else _cpu_measured(cap, a, fps)
     while True:
         if idx % 32 == 0:
             try:
                 check_cancel()
             except BaseException:
+                frames.close()
                 cap.release()
                 raise
-        ok, frame = cap.read()
-        if not ok:
+        try:
+            item = next(frames, None)
+        except GpuDecodeError:
+            cap.release()
+            raise
+        if item is None:
             break
-        times.append(_pos_s(cap, idx, fps))
-        sharp, gray = _sharpness(frame, a.sharp_res)
+        frame, t, sharp, thumb = item
+        times.append(t)
         hist.append(sharp)
-        thumb = cv2.resize(gray, (160, int(160 * gray.shape[0] / gray.shape[1])),
-                           interpolation=cv2.INTER_AREA).astype(np.int16)
         motion.append(0.0 if prev_thumb is None else float(np.abs(thumb - prev_thumb).mean()))
         prev_thumb = thumb
         if cand is None or sharp > cand[0]:
@@ -439,12 +580,11 @@ def pick_frames(video: str, out_dir: Path, a: PickArgs,
         return {"version": schemas.VERSION, "video": str(video), "fps": r["fps"], "total_frames": r["total"], "header_frames": r["header"],
                 "count": r["kept"], "forced": r["forced"], **_time_fields(r, wst["names"]), "args": asdict(a)}
 
-    cands: list[tuple[int, float, bool]] = []
-    r = _scan(video, a, log, lambda fr, i, f, s: cands.append((i, float(s), bool(f))))
+    r, cands = _scan_candidates(video, a, log)
     fps = r["fps"]
     _vfr_note(r, log)
     log(f"{video}: {fps:.3f} fps, {r['total']} frames. {len(cands)} candidates (forced {r['forced']}), "
-        f"pass 1 {r['seconds']:.0f}s")
+        f"pass 1 {r['seconds']:.0f}s{' (GPU decoding)' if r.get('gpu') else ''}")
     if not cands:
         return {"version": schemas.VERSION, "video": str(video), "fps": fps, "total_frames": r["total"], "header_frames": r["header"],
                 "count": 0, "forced": 0, "args": asdict(a)}
@@ -472,6 +612,8 @@ def pick_frames(video: str, out_dir: Path, a: PickArgs,
         log(few)
     thin = dict(info)
     thin["read_seconds"] = round(r["seconds"], 1)
+    if r.get("gpu"):
+        thin["gpu_decode"] = True
     return {"version": schemas.VERSION, "video": str(video), "fps": fps, "total_frames": r["total"], "header_frames": r["header"],
             "count": n, "forced": forced_kept, "candidates": len(cands), "forced_candidates": r["forced"],
             "thin": thin, **_time_fields(r, saved), "args": asdict(a)}
@@ -811,7 +953,7 @@ class Extract(Stage):
             ctx.log(hdr)
         e = ctx.project.cfg.extract
         args = PickArgs(min_diff=e.min_diff, sharp_ratio=e.sharp_ratio, max_frames=e.max_frames,
-                        max_size=e.max_size)
+                        max_size=e.max_size, gpu_decode=e.gpu_decode)
         try:
             done = pick_frames(video, frames, args, ctx.log)
         except Exception as ex:  # noqa: BLE001
