@@ -314,7 +314,8 @@ eval.json·stats.json 에 `lichtfeld_overrides` 기록. 비면(기본) 예전 �
   설치: `git clone https://github.com/Robbyant/lingbot-map`, 전용 venv 에 torch 2.8.0 + torchvision 0.23.0 (cu128) + `pip install -e ".[vis]"`, `hf download robbyant/lingbot-map lingbot-map.pt --local-dir checkpoints` (4.6 GB).
   `tools: {lingbot1_python: <venv python>, lingbot1_repo: <lingbot-map 클론, demo_render/batch_demo.py 있는 폴더>, lingbot1_checkpoint: <lingbot-map.pt>}` (`floorsplat init` 도 찾아 줌). 원본 출력은 `external\lingbot\raw` 에 남음 (프레임당 약 3 MB). GPU 메모리는 기본 설정 약 18 GB, `register.lingbot_args: [--num_scale_frames, 2, --kv_cache_sliding_window, 16]` 이면 약 11 GB (포즈 정확도는 떨어짐). 8 GB 는 부족할 가능성이 큼.
   **기본값은 여전히 `two_pass`** (라이선스·검증 남음). 직접 돌린 결과를 쓰려면 예전처럼 `external_poses`(그러면 poses 단계는 안 돎).
-  다시 돌리기: `--rerun poses` (이전 출력은 `lingbot_prev_<시각>`). 시간 제한 `register.lingbot_timeout_min: 180`, 8 GB GPU 는 메모리가 모자랄 수 있음
+  다시 돌리기: `--rerun poses` (이전 출력은 `lingbot_prev_<시각>`). 시간 제한 `register.lingbot_timeout_min: 180`, 15 GB 미만 GPU 는 메모리 절약이 자동으로 켜짐 (`register.lingbot_low_memory`, RTX 3060 Ti 8 GB 에서 1,100장 20분)
+  세로 영상: LingBot 에 정사각형으로 넣음 (`register.lingbot_portrait_wh: [384, 384]`). 320장이 넘으면 `register.lingbot_chunk: [150, 30]` 도 써 볼 것. 그래도 가로 영상보다 위치가 덜 확실함
   **LingBot 깊이 (12-05, 실험용, 기본 끔, `experiments/lingbot/RESULTS_depth.md`)**: `register: {mode: external, lingbot_depth: true}` 면 LingBot 을
   `--no-depth` 없이 돌려 4장마다(`lingbot_depth_stride`) 깊이를 `external\lingbot\floorsplat_depth.npz` 에 간추리고(1,100장 약 160 MB), 정합 끝에
   깊이를 프레임마다 정합 점에 맞춘 축척으로 모델 좌표에 옮겨 **바닥·천장 높이**를 잼 → `colmap\register.json` `depth_planes`

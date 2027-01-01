@@ -205,7 +205,7 @@ Neighbor-frame re-registration (on a real corridor, raised training images from 
 `diagnose.exclude_by_position: auto` (drop by route/plan distance only when register judged the model folded; true = always drop = old behaviour, false = never); **`train.eval_split` defaults to false** (formerly true. Final training uses all images;
 set true only to measure PSNR).
 Automatic LingBot run (`stages/poses.py`, `lingbot.py`): `tools.lingbot_python`, `lingbot_repo`, `lingbot_checkpoint` (weights folder or model_weights.pt), `lingbot_config` (default: config.json next to the weights),
-`register.lingbot_compile: null` (auto: off on Windows = `--no-compile`), `lingbot_args: []`, `lingbot_timeout_min: 180`. **The default `register.mode` stays `two_pass`** (CC BY-NC; validation pending).
+`register.lingbot_compile: null` (auto: off on Windows = `--no-compile`), `lingbot_args: []`, `lingbot_timeout_min: 180`, `lingbot_portrait_wh: [384, 384]` (2.0 input size for portrait images, [] = LingBot's own), `lingbot_low_memory: null` (auto: on below 15 GB), `lingbot_chunk: []` ([length, overlap]). **The default `register.mode` stays `two_pass`** (CC BY-NC; validation pending).
 LingBot depth (`depth_cues.py`, all off by default): `register.lingbot_depth: false`, `lingbot_depth_stride: 4`, `depth_conf_q: 0.5` (per-frame confidence quantile),
 `depth_px_step: 4`, `depth_max_dist: 8.0`; `walls.depth_seed: false`, `depth_seed_cell: 0.10`, `depth_seed_min_sfm: 2`, `depth_seed_max_frac: 0.2`,
 `depth_seed_plane_tol: 0.04`, `depth_seed_min_frames: 2`.
@@ -214,14 +214,15 @@ Running without a route: `sections[].import_model` (an existing registration fol
 
 ### poses: sections/<s>/external/lingbot/ (written by poses, read by register)
 Runs only when `register.mode: external`, `register.external_poses` is empty, and `sections/<s>/external/` has no `manifest.json` or `poses.json`.
-`<lingbot_python> <repo>/infer.py --checkpoint <weights> --config <config.json> --images frames/ --output external/lingbot --no-depth [--no-compile] [lingbot_args]`
+`<lingbot_python> <repo>/infer.py --checkpoint <weights> --config <config.json> --images frames/ --output external/lingbot --no-depth [--no-compile] [--width w --height h] [lingbot_args]`
+(size only for portrait images; with the low memory mode or chunks: `<lingbot_python> floorsplat/lingbot_run.py [--low-memory] [--chunk L,O] <repo>/infer.py …`)
 (with `register.lingbot_depth`, `--no-depth` is dropped (LingBot `--depth` is on by default, BooleanOptionalAction); afterwards, every `lingbot_depth_stride`-th frame (0, k, 2k, …, last) of depth [N,h,w,1] and
 depth_conf [N,h,w] is condensed as float16 into `floorsplat_depth.npz` `{names, depth (M,h,w), conf (M,h,w), input_wh, image_wh, info (json: stride, order, depth_wh)}`.
 The original npz is kept; failure only warns. If `settings.no_depth` changes, it only notifies.)
 (cwd = repo, runner.run: `lingbot_timeout_min`, `logs/<s>_poses_lingbot.log`, cancel also ends child processes). On Windows, or when that python cannot load the real flashinfer,
 `experiments/lingbot/flashinfer_shim` is prepended to `PYTHONPATH`. Inference downloads nothing (truststore only for install and weight download).
 Output is LingBot's own format (`manifest.json` + npz, `colmap/external_poses.py`). When done it is read back, input order = image name order (natural order of f_<index>_…) is checked, then the completion marker is written:
-`floorsplat_poses.json`: `{version, source: "lingbot", frames, frames_fp (sha1 of name:size), settings {weights, config, compile, args, no_depth}, poses, input_wh, seconds, license, adopted?}`.
+`floorsplat_poses.json`: `{version, source: "lingbot", frames, frames_fp (sha1 of name:size), settings {weights, config, compile, args, no_depth, input_wh?, chunk?}, poses, input_wh, seconds, license, adopted?}`.
 Skipped when finished; if images or settings changed it only notifies (`--rerun poses`). A leftover folder without a marker is adopted as-is if complete and names match (adopted), else moved to `_failed_`.
 Default external pose path for register = `sections/<s>/external` (placed manually), else this folder.
 

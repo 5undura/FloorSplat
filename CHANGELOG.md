@@ -28,6 +28,12 @@ listed under "Upgrading" in that release.
 - Look-alike corridors and stairwells often fit the plan in several places nearly equally well. **Adjust position in the building** now lists up to six (**Place 1**, **Place 2** ...),
   shows where the video starts, and saves the right one with its turn and size. Sections joined by images move together. The warning goes away once a place is saved and merged.
 
+### Added: LingBot-Map 2.0 for portrait video and small GPUs
+- Portrait images go in as a square (`register.lingbot_portrait_wh`, default 384x384) instead of a band with 32% of the height. Poses made before keep
+  working; `--rerun poses` makes them again.
+- `register.lingbot_low_memory` (auto: on below 15 GB) runs LingBot with its own memory savings. `register.lingbot_chunk: [150, 30]` runs long sections in chunks fitted to
+  each other (off by default). On one portrait corridor video both changes together brought the median error between neighbour images from 17.9 to 8.5 px (of 960).
+
 ### Fixed: "Adjust position in the building" for sections without a route
 - Such a section was drawn in the coordinates of its own registration, not where merge had put it on the plan. It now appears in its place. Merge has to run once
   more for this (`floorsplat run <project> --rerun merge`).

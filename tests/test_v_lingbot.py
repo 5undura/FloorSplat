@@ -84,6 +84,7 @@ def setup(tmp_path, monkeypatch, mode="external", extra_tools="", extra_reg=""):
     log = tmp_path / "calls.jsonl"
     monkeypatch.setenv("FAKE_LB_LOG", str(log))
     monkeypatch.setenv("FAKE_LB_MODE", "ok")
+    monkeypatch.setenv("FLOORSPLAT_VRAM_GB", "24")       # this PC's own GPU must not turn the low memory mode on
     pj = Project(root)
     sec, paths = pj.sections()[0]
     logs: list[str] = []

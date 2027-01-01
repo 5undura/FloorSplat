@@ -164,6 +164,41 @@ def default_compile(cfg_value: bool | None) -> bool:
     return (os.name != "nt") if cfg_value is None else bool(cfg_value)
 
 
+LOW_MEM_GB = 15                      # register.lingbot_low_memory auto: on below this (16 GB cards report 16)
+
+
+def low_memory(cfg_value: bool | None) -> bool:
+    """register.lingbot_low_memory. null = auto: on for a GPU under LOW_MEM_GB, off when its memory is unknown."""
+    if cfg_value is not None:
+        return bool(cfg_value)
+    from .gpu import detect_vram_gb
+    gb = detect_vram_gb()
+    return gb is not None and gb < LOW_MEM_GB
+
+
+def portrait_wh(rc, frame: Path | None) -> list[int] | None:
+    """register.lingbot_portrait_wh when `frame` (the section's first image) is taller than wide and lingbot_args do not
+    set a size; else None (LingBot's own input size). Reads the file header only: GUI status polls come here."""
+    if not rc.lingbot_portrait_wh or frame is None \
+            or any(str(a).split("=")[0] in ("--width", "--height") for a in rc.lingbot_args):
+        return None
+    from .space.image_import import image_header_size
+    try:
+        with open(frame, "rb") as f:
+            wh = image_header_size(f.read(256 * 1024))
+    except OSError:
+        return None
+    return list(rc.lingbot_portrait_wh) if wh and wh[1] > wh[0] else None
+
+
+def wrapped(cmd: list[str], low: bool, chunk=()) -> list[str]:
+    """command() through lingbot_run.py when the low memory mode or chunks are on; otherwise unchanged."""
+    if not low and not chunk:
+        return cmd
+    opts = (["--low-memory"] if low else []) + (["--chunk", f"{chunk[0]},{chunk[1]}"] if chunk else [])
+    return [cmd[0], str(Path(__file__).resolve().parent / "lingbot_run.py"), *opts, *cmd[1:]]
+
+
 def command(r: dict, frames: Path, out: Path, compile_: bool, extra=(), depth: bool = False) -> list[str]:
     """depth=False -> --no-depth (as before). True omits it so LingBot's default (--depth, BooleanOptionalAction,
     on) also outputs depth (register.lingbot_depth; see lingbot_map2/utils/cli.py). The output npz then also has
@@ -307,7 +342,8 @@ def check(tools, run_probe: bool = True, base: Path | None = None) -> dict:
                        if d["gpu_mem_gb"] < v1.LOAD_MEM_GB else ""))
             elif ver != 1 and d.get("gpu_mem_gb") and d["gpu_mem_gb"] < 12:
                 out["warnings"].append(f"GPU memory {d['gpu_mem_gb']} GB: may be short for 1,100 images "
-                                       f"(~22 GB used on 5090, incl. training)")
+                                       "unless register.lingbot_low_memory is on (the default on a GPU this size; "
+                                       "1,100 images then took 20 min on an RTX 3060 Ti 8 GB)")
     elif not run_probe:
         out["warnings"].append("torch/CUDA not checked")
     out["ok"] = not out["problems"]

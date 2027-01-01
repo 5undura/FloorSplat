@@ -205,7 +205,7 @@ joint.exposure 는 `joint/data_raw` → `joint/data` (같은 prep.json, 긴 변 
 `diagnose.exclude_by_position: auto` (동선·도면 거리로는 register 가 접힘으로 판정했을 때만 뺌, true = 늘 뺌 = 예전, false = 안 뺌); **`train.eval_split` 기본 false** (예전 true. 최종 학습은 사진 전부,
 PSNR 잴 때만 true).
 12-04 LingBot 자동 실행 (`stages/poses.py`, `lingbot.py`): `tools.lingbot_python`·`lingbot_repo`·`lingbot_checkpoint`(가중치 폴더 또는 model_weights.pt)·`lingbot_config`(없으면 가중치 옆 config.json),
-`register.lingbot_compile: null`(자동: Windows 끔 = `--no-compile`), `lingbot_args: []`, `lingbot_timeout_min: 180`. **기본 `register.mode` 는 그대로 `two_pass`** (CC BY-NC·검증 남음).
+`register.lingbot_compile: null`(자동: Windows 끔 = `--no-compile`), `lingbot_args: []`, `lingbot_timeout_min: 180`, `lingbot_portrait_wh: [384, 384]`(세로 사진일 때 2.0 입력 크기, [] = LingBot 기본), `lingbot_low_memory: null`(자동: 15 GB 미만이면 켬), `lingbot_chunk: []`([길이, 겹침]). **기본 `register.mode` 는 그대로 `two_pass`** (CC BY-NC·검증 남음).
 12-05 LingBot 깊이 (`depth_cues.py`, 모두 기본 끔): `register.lingbot_depth: false`, `lingbot_depth_stride: 4`, `depth_conf_q: 0.5`(프레임 안 신뢰도 분위수),
 `depth_px_step: 4`, `depth_max_dist: 8.0`; `walls.depth_seed: false`, `depth_seed_cell: 0.10`, `depth_seed_min_sfm: 2`, `depth_seed_max_frac: 0.2`,
 `depth_seed_plane_tol: 0.04`, `depth_seed_min_frames: 2`.
@@ -214,14 +214,15 @@ PSNR 잴 때만 true).
 
 ### poses: sections/<s>/external/lingbot/ (poses가 씀, register가 읽음)
 `register.mode: external` 이고 `register.external_poses` 가 비었고 `sections/<s>/external/` 에 `manifest.json`·`poses.json` 이 없을 때만 돈다.
-`<lingbot_python> <repo>/infer.py --checkpoint <가중치> --config <config.json> --images frames/ --output external/lingbot --no-depth [--no-compile] [lingbot_args]`
+`<lingbot_python> <repo>/infer.py --checkpoint <가중치> --config <config.json> --images frames/ --output external/lingbot --no-depth [--no-compile] [--width w --height h] [lingbot_args]`
+(크기는 세로 사진일 때만. 메모리 절약이나 나눠 잇기를 쓰면 `<lingbot_python> floorsplat/lingbot_run.py [--low-memory] [--chunk L,O] <repo>/infer.py …`)
 (`register.lingbot_depth` 면 `--no-depth` 를 빼고(LingBot `--depth` 기본 켬, BooleanOptionalAction) 끝난 뒤 `lingbot_depth_stride` 장마다(0, k, 2k, …, 마지막) depth [N,h,w,1]·
 depth_conf [N,h,w] 를 float16 으로 `floorsplat_depth.npz` `{names, depth (M,h,w), conf (M,h,w), input_wh, image_wh, info (json: stride, order, depth_wh)}` 에 간추림.
 원래 npz 는 그대로, 실패는 경고만. `settings.no_depth` 가 바뀌면 알림만)
 (cwd = repo, runner.run: `lingbot_timeout_min`, `logs/<s>_poses_lingbot.log`, 취소 때 자식까지 끝냄). Windows 또는 그 python 에서 진짜 flashinfer 가 안 읽히면
 `PYTHONPATH` 앞에 `experiments/lingbot/flashinfer_shim`. 추론은 내려받기를 안 함 (truststore 는 설치·가중치 받을 때만).
 출력은 LingBot 형식 그대로(`manifest.json` + npz, `colmap/external_poses.py`). 끝나면 읽어 보고 입력 순서 = 사진 이름 순서(f_<순번>_… 자연 순서)인지 확인한 뒤 완료 표시
-`floorsplat_poses.json`: `{version, source: "lingbot", frames, frames_fp (이름:크기 sha1), settings {weights, config, compile, args, no_depth}, poses, input_wh, seconds, license, adopted?}`.
+`floorsplat_poses.json`: `{version, source: "lingbot", frames, frames_fp (이름:크기 sha1), settings {weights, config, compile, args, no_depth, input_wh?, chunk?}, poses, input_wh, seconds, license, adopted?}`.
 끝났으면 건너뜀, 사진·설정이 바뀌었으면 알림만 (`--rerun poses`). 완료 표시 없이 남은 폴더는 complete + 이름 맞으면 그대로 받음(adopted), 아니면 `_failed_` 로.
 register 의 바깥 자세 기본 경로 = `sections/<s>/external`(직접 둔 것) 없으면 이 폴더.
 

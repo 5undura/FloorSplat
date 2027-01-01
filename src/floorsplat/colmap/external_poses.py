@@ -154,7 +154,7 @@ def crop_kept(raw_wh: tuple[int, int], out_wh: tuple[int, int],
     return min(1.0, w / (W * sx)), min(1.0, h / (H * sy))
 
 
-CROP_WARN = 0.6     # LingBot keeps less than this share of the width or height (portrait video into 512x288)
+CROP_WARN = 0.6     # LingBot keeps less than this share of the width or height (portrait video into 512x288 or a square)
 
 
 def crop_note(ep) -> str | None:
@@ -163,9 +163,15 @@ def crop_note(ep) -> str | None:
     if not kept or min(kept) >= CROP_WARN:
         return None
     side = "height" if kept[1] < kept[0] else "width"
+    wh = ep.info.get("input_wh")
+    if wh and wh[0] == wh[1]:            # square on purpose: register.lingbot_portrait_wh, or LingBot-Map 1.0's own crop
+        return (f"note: LingBot saw {min(kept):.0%} of the image {side} (square input {wh}, portrait video): its poses "
+                "are less sure than from landscape video. If registration looks wrong, use register.mode two_pass or self "
+                "for this section")
     return (f"warning: LingBot saw only {min(kept):.0%} of the image {side} (input {ep.info.get('image_wh')} cropped "
             f"to {ep.info.get('input_wh')}, e.g. portrait video): its poses rest on a narrow band of each frame. "
-            "Prefer register.mode two_pass or self for this section")
+            "Use a square input (register.lingbot_portrait_wh: [384, 384]) or register.mode two_pass or self for this "
+            "section")
 
 
 def pose_notes(ep) -> list[str]:

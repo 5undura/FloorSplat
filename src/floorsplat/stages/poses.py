@@ -12,7 +12,8 @@ LingBot refuses existing folders) -> register reads this folder by default (regi
   2) if an output folder remains: no done marker, manifest complete + image names match -> accept as is; else move to
      _failed_<time>
   3) <venv python> infer.py ... --no-depth [--no-compile] (runner.run: time limit, logs/<s>_poses_lingbot.log, kills
-     children on cancel) On Windows or without real flashinfer, prepend floorsplat/_vendor/flashinfer_shim to
+     children on cancel). Portrait images: --width / --height from register.lingbot_portrait_wh. register.
+     lingbot_low_memory (auto on small GPUs) or lingbot_chunk: infer.py is started through lingbot_run.py. On Windows or without real flashinfer, prepend floorsplat/_vendor/flashinfer_shim to
      PYTHONPATH
   4) read output (external_poses.read_lingbot) + check input order = image name order (f_<5-digit index>_... natural
      order = name order)
@@ -100,6 +101,12 @@ def settings(ctx: StageContext, r: dict | None = None) -> dict:
          "args": [str(a) for a in rc.lingbot_args], "no_depth": not rc.lingbot_depth}
     if v1:
         d["version"] = 1                    # only for 1.0: done markers written by 2.0 runs stay equal
+        return d
+    wh = lb.portrait_wh(rc, min(ctx.paths.frames.glob("f_*.jpg"), default=None))
+    if wh:                                  # both only when used: markers of earlier landscape runs stay equal too
+        d["input_wh"] = wh
+    if rc.lingbot_chunk:
+        d["chunk"] = list(rc.lingbot_chunk)
     return d
 
 
@@ -235,8 +242,16 @@ class Poses(Stage):
                 return StageResult(False, "flashinfer missing and stub (floorsplat/_vendor/flashinfer_shim) not found "
                                           "(was FloorSplat installed with pip install -e?)")
             ctx.log(f"using flashinfer stub: {shim}")
-        cmd = lb.command(r, p.frames, out, st["compile"], rc.lingbot_args, depth=bool(rc.lingbot_depth))  # 2.0
+        low, wh = lb.low_memory(rc.lingbot_low_memory), st.get("input_wh")
+        size = ["--width", wh[0], "--height", wh[1]] if wh else []
+        cmd = lb.command(r, p.frames, out, st["compile"] and not low, [*size, *rc.lingbot_args],
+                         depth=bool(rc.lingbot_depth))  # 2.0
+        cmd = lb.wrapped(cmd, low, rc.lingbot_chunk)
         ctx.log(f"LingBot-Map 2.0 ({lb.LICENSE}): {len(frames)} images -> {out}")
+        if wh:
+            ctx.log(f"portrait images: LingBot input {wh[0]}x{wh[1]} (register.lingbot_portrait_wh)")
+        if low:
+            ctx.log("low GPU memory mode (register.lingbot_low_memory)")
         t0 = time.time()
         res = runner.run(cmd, log_file=ctx.project.logs / f"{ctx.section.name}_poses_lingbot.log",
                          timeout=float(rc.lingbot_timeout_min) * 60, env=lb.env_with(shim), cwd=Path(r["repo"]))

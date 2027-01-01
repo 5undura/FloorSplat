@@ -316,6 +316,18 @@ class RegisterCfg:
     # appended to infer.py as-is (only names confirmed with --help)
     lingbot_args: list[str] = field(default_factory=list)
     lingbot_timeout_min: float = 180.0   # stop if it takes longer than this (5090: 1,100 frames 3~5 min)
+    # input size [width, height] LingBot-Map 2.0 gets for a portrait video or photo folder (multiples of 16); [] = its own
+    # 512x288, which sees only 32% of the height. Square sees 56%: on one 1,100-image corridor video (RTX 3060 Ti), together
+    # with lingbot_chunk [150, 30], the median error between neighbour images fell from 17.9 to 8.5 px (of 960). Landscape
+    # images and a --width / --height in lingbot_args are left alone
+    lingbot_portrait_wh: list[int] = field(default_factory=lambda: [384, 384])
+    # LingBot-Map 2.0 with less GPU memory (lingbot_run.py: BF16 backbone, memory of earlier images in RAM, no
+    # torch.compile). null = auto: on below 15 GB (14 GB were used at 120 images without it), off when the GPU is unknown
+    lingbot_low_memory: bool | None = None
+    # LingBot-Map 2.0 in chunks [length, overlap], e.g. [150, 30]: every image is remembered within a chunk instead of every
+    # ceil(N/320)-th, and each chunk is fitted to the last one by the images they share (lingbot_run.py). [] = one run.
+    # Measured only on the portrait video above, so off by default; try it for portrait sections over 320 images
+    lingbot_chunk: list[int] = field(default_factory=list)
     # LingBot depth (12-05, depth_cues.py, experiments/lingbot/RESULTS_depth.md). When on, poses runs without --no-depth
     # and keeps float16 depth every lingbot_depth_stride frames -> at the end of register, model-space points with
     # per-frame scale (from registered points) (colmap/depth_points.npz) + floor·ceiling planes (register.json
@@ -1132,6 +1144,16 @@ def parse(data: dict) -> ProjectConfig:
             or lb.lingbot_timeout_min <= 0:
         raise ConfigError("register.lingbot_*: lingbot_args is a list, lingbot_compile is true/false/null (auto), "
                           "lingbot_timeout_min is a number > 0")
+    if not (lb.lingbot_low_memory is None or isinstance(lb.lingbot_low_memory, bool)):
+        raise ConfigError("register.lingbot_low_memory: true / false / null (auto)")
+    for k, v in (("lingbot_portrait_wh", lb.lingbot_portrait_wh), ("lingbot_chunk", lb.lingbot_chunk)):
+        if not isinstance(v, list) or len(v) not in (0, 2) or any(isinstance(x, bool) or not isinstance(x, int) for x in v):
+            raise ConfigError(f"register.{k} = {v!r}: [] or two integers")
+    if any(x <= 0 or x % 16 for x in lb.lingbot_portrait_wh):
+        raise ConfigError(f"register.lingbot_portrait_wh = {lb.lingbot_portrait_wh!r}: [width, height], multiples of 16")
+    if lb.lingbot_chunk and not 10 <= lb.lingbot_chunk[1] < lb.lingbot_chunk[0] <= 320:
+        raise ConfigError(f"register.lingbot_chunk = {lb.lingbot_chunk!r}: [length, overlap] with 10 <= overlap < length "
+                          "<= 320")
     if not isinstance(lb.lingbot_depth, bool) or isinstance(lb.lingbot_depth_stride, bool) \
             or not isinstance(lb.lingbot_depth_stride, int) or lb.lingbot_depth_stride < 1 \
             or isinstance(lb.depth_px_step, bool) or not isinstance(lb.depth_px_step, int) or lb.depth_px_step < 1 \

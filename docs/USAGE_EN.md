@@ -331,7 +331,8 @@ Order: frame extraction → (route positions) → registration → diagnosis (dr
   ```
   `floorsplat init` finds it too. It runs `demo_render/batch_demo.py --no_render --save_predictions` (SDPA attention without flashinfer, `--compile` only with `register.lingbot_compile: true`) and keeps its raw output in `external\lingbot\raw` (about 3 MB per frame). GPU memory: about 18 GB with the defaults, 11 GB with `register.lingbot_args: [--num_scale_frames, 2, --kv_cache_sliding_window, 16]` (less accurate poses); 8 GB is probably too small.
   **The default is still `two_pass`** (license and validation still open). To use poses you computed yourself, use `external_poses` as before (then the poses stage does not run).
-  To re-run: `--rerun poses` (the previous output is kept as `lingbot_prev_<time>`). Time limit `register.lingbot_timeout_min: 180`; an 8 GB GPU may run out of memory
+  To re-run: `--rerun poses` (the previous output is kept as `lingbot_prev_<time>`). Time limit `register.lingbot_timeout_min: 180`; on GPUs under 15 GB the low memory mode is on (`register.lingbot_low_memory`; 1,100 images took 20 min on an RTX 3060 Ti 8 GB)
+  Portrait video: LingBot gets a square input (`register.lingbot_portrait_wh: [384, 384]`); over 320 images also try `register.lingbot_chunk: [150, 30]`. Poses are still less sure than for landscape video
   **LingBot depth (experimental, off by default)**: with `register: {mode: external, lingbot_depth: true}`, LingBot runs
   without `--no-depth`, and depth from every 4th frame (`lingbot_depth_stride`) is stored compactly in `external\lingbot\floorsplat_depth.npz` (1,100 frames about 160 MB). At the end of registration,
   depth is brought into model coordinates with a per-frame scale fitted to registered points, and the **floor and ceiling heights** are measured → `colmap\register.json` `depth_planes`
